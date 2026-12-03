@@ -35,7 +35,13 @@ fn main() -> iced::Result {
         .title("Arrow")
         .theme(iced::Theme::Dark)
         .subscription(App::subscription)
-        .window_size((900.0, 600.0))
-        .centered()
+        // Maximized from the start: the whole screen, title bar and taskbar
+        // kept. The size and position are where it goes when un-maximized.
+        .window(iced::window::Settings {
+            size: iced::Size::new(900.0, 600.0),
+            position: iced::window::Position::Centered,
+            maximized: true,
+            ..Default::default()
+        })
         .run()
 }

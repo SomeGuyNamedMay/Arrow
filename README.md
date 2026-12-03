@@ -67,6 +67,7 @@ left.** Editing keys sit where they fit.
 | `z` `Z` | undo, redo |
 | `:` or `Alt-x` | command menu: type to filter, Enter to run |
 | `?` | list every key binding and what it does |
+| `Alt-?` or `:keyboard` | the keyboard panel: a compact keyboard at the bottom; press a key (or click one, for Enter, Tab, the arrows…) to highlight it and list what it does in every mode, Shift, Alt, Ctrl and sequences included. Keys are looked up, not acted on, while it's open; `Esc` closes it |
 | `Space f` | file manager (ranger style; `h` `j` `k` `l` to move, Enter to open) |
 | `Space b` | switch between open buffers |
 | `Ctrl-s` or `:write` | save the buffer to its file (folders it needs are made) |

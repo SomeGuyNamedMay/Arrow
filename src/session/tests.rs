@@ -1512,3 +1512,45 @@ fn ast_mode_has_every_tree_sitter_selection() {
     assert!(message(&app).starts_with("text objects: f function"), "{}", message(&app));
     assert_eq!(app.core.editor.editor().mode(), "ast", "all without leaving ast mode");
 }
+
+// ----- The keyboard panel -----
+
+#[test]
+fn pressing_a_key_in_the_keyboard_panel_shows_it_in_every_mode() {
+    let mut app = app("abc");
+    type_keys(&mut app, "<a-?>");
+    let panel = app.core.panels.iter().next().expect("the keyboard panel opens");
+    assert!(panel.spec.title.starts_with("keyboard"), "{}", panel.spec.title);
+    assert_eq!(panel.spec.placement, Placement::Bottom);
+    let id = panel.id;
+    assert_eq!(app.core.panels.focused_id(), Some(id), "with the keys");
+    let shown = |app: &App| panel_text(&only_panel(app).1);
+    // The key's cell is a card while it's the one pressed.
+    let highlighted = |app: &App, key: &str| {
+        let widgets = only_panel(app).1;
+        let button = widgets.iter().find(|w| w.id == format!("key:{key}")).unwrap();
+        let cell = widgets.iter().find(|w| Some(&w.id) == button.parent.as_ref()).unwrap();
+        matches!(cell.kind, WidgetKind::Column(BoxStyle::Card))
+    };
+
+    // Pressing k looks it up rather than acting: every mode, every layer.
+    type_keys(&mut app, "k");
+    assert!(highlighted(&app, "k") && !highlighted(&app, "j"));
+    let k = shown(&app);
+    assert!(k.contains("k move-up") && k.contains("K extend-up"), "{k}");
+    assert!(k.contains("k ast-parent") && k.contains("K ast-select-siblings"), "{k}");
+    assert_eq!(text(&app), "abc\n", "nothing moved or changed");
+    // A key in sequences lists them too; q is looked up, not closing.
+    type_keys(&mut app, "h");
+    assert!(shown(&app).contains("mh goto-line-start"), "{}", shown(&app));
+    type_keys(&mut app, "q");
+    assert!(highlighted(&app, "q"), "still open");
+    // Keys that don't type a character are clicked.
+    let click = UiEvent { panel: id, widget: "key:ret".into(), action: UiAction::Clicked };
+    block_on(app.deliver(vec![External::Ui(click)]));
+    assert!(highlighted(&app, "ret"));
+    assert!(shown(&app).contains("<ret> insert-newline"), "{}", shown(&app));
+    // Esc closes it.
+    type_keys(&mut app, "<esc>");
+    assert_eq!(app.core.panels.iter().count(), 0);
+}

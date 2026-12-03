@@ -90,6 +90,8 @@ const BUNDLED: &[(&str, &[u8], bool, &[&str])] = &[
     ("lsp", include_bytes!(concat!(env!("OUT_DIR"), "/lsp.wasm")), false, &["rust-analyzer"]),
     // The code lens view (Lapce's zoomed-out outline), all decorations.
     ("lens", include_bytes!(concat!(env!("OUT_DIR"), "/lens.wasm")), false, &[]),
+    // The keyboard panel: press a key to see what it does in every mode.
+    ("keyboard", include_bytes!(concat!(env!("OUT_DIR"), "/keyboard.wasm")), false, &[]),
 ];
 
 /// What a plugin may reach outside its sandbox. By default, nothing but

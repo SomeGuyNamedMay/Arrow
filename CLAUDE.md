@@ -102,6 +102,9 @@ plugins/
   lens/                  Lapce-style code lens: the outline full size, other
                          lines shrunk (line-style scales down to 10%), from
                          queries/<language>/lens.scm or indentation
+  keyboard/              the keyboard panel (`:keyboard`, Alt-?): press a key
+                         to see its operations in every mode; its panel mode's
+                         fallback catches typed keys, buttons the rest
   config-example/        an example config plugin (built, not bundled; tests
                          load it)
 tests/fixtures/          demo tree-sitter grammar + config used by syntax tests
