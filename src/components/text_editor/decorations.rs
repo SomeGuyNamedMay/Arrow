@@ -90,6 +90,24 @@ pub struct LineStyle {
     pub after: Option<LineText>,
 }
 
+/// A line drawn that isn't in the buffer (one of [`VirtualLines`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VirtualLine {
+    pub text: String,
+    pub role: Role,
+    pub strikethrough: bool,
+}
+
+/// Lines drawn above a line of the buffer without being part of it: what a
+/// proposed change would remove, say. They move with the text like a
+/// [`LineStyle`], and go when an edit touches the character they're at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VirtualLines {
+    /// A character on the line they go above.
+    pub at: usize,
+    pub lines: Vec<VirtualLine>,
+}
+
 /// What a line's styles add up to.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LineLook {
@@ -99,6 +117,8 @@ pub struct LineLook {
     /// The last sign and text-after set for the line win.
     pub sign: Option<LineText>,
     pub after: Option<LineText>,
+    /// Virtual lines drawn above it, every layer's, in layer order.
+    pub above: Vec<VirtualLine>,
 }
 
 impl Default for LineLook {
@@ -108,6 +128,7 @@ impl Default for LineLook {
             code_background: false,
             sign: None,
             after: None,
+            above: Vec::new(),
         }
     }
 }
@@ -119,6 +140,7 @@ struct Layer {
     name: String,
     decorations: Vec<Decoration>,
     lines: Vec<LineStyle>,
+    virtual_lines: Vec<VirtualLines>,
 }
 
 /// A buffer's decorations, by layer, in the order layers were first set.
@@ -152,6 +174,24 @@ impl Decorations {
                 name: name.to_string(),
                 decorations,
                 lines,
+                virtual_lines: Vec::new(),
+            }),
+        }
+    }
+
+    /// Replace the virtual lines of layer `name` of plugin `owner`, making
+    /// the layer if there isn't one. Ones past `len` are dropped.
+    pub fn set_virtual(&mut self, owner: usize, name: &str, mut virtual_lines: Vec<VirtualLines>, len: usize) {
+        virtual_lines.retain(|v| v.at < len.max(1) && !v.lines.is_empty());
+        let layers = Arc::make_mut(&mut self.layers);
+        match layers.iter_mut().find(|l| l.owner == owner && l.name == name) {
+            Some(layer) => layer.virtual_lines = virtual_lines,
+            None => layers.push(Layer {
+                owner,
+                name: name.to_string(),
+                decorations: Vec::new(),
+                lines: Vec::new(),
+                virtual_lines,
             }),
         }
     }
@@ -206,6 +246,17 @@ impl Decorations {
                     false
                 }
             });
+            // Virtual lines follow the same rule as line styles.
+            layer.virtual_lines.retain_mut(|lines| {
+                if lines.at < start {
+                    true
+                } else if lines.at >= end {
+                    lines.at = moved(lines.at);
+                    true
+                } else {
+                    false
+                }
+            });
         }
     }
 
@@ -243,6 +294,13 @@ impl Decorations {
             if line.after.is_some() {
                 look.after = line.after.clone();
             }
+        }
+        for virtual_lines in self.layers.iter().flat_map(|layer| &layer.virtual_lines) {
+            if virtual_lines.at >= rope.len_chars().max(1) {
+                continue;
+            }
+            let number = rope.char_to_line(virtual_lines.at.min(rope.len_chars()));
+            looks.entry(number).or_default().above.extend(virtual_lines.lines.iter().cloned());
         }
         looks
     }

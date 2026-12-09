@@ -92,6 +92,8 @@ const BUNDLED: &[(&str, &[u8], bool, &[&str])] = &[
     ("lens", include_bytes!(concat!(env!("OUT_DIR"), "/lens.wasm")), false, &[]),
     // The keyboard panel: press a key to see what it does in every mode.
     ("keyboard", include_bytes!(concat!(env!("OUT_DIR"), "/keyboard.wasm")), false, &[]),
+    // The tutorial (`:tutor`), its keys filled in from the bindings.
+    ("tutor", include_bytes!(concat!(env!("OUT_DIR"), "/tutor.wasm")), false, &[]),
 ];
 
 /// What a plugin may reach outside its sandbox. By default, nothing but

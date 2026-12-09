@@ -9,10 +9,13 @@
 //! - `get_selection`, `get_open_buffers` and `get_buffer` show Claude what
 //!   you see, unsaved changes included;
 //! - `propose_edit` is how Claude changes files: the edit is made in the
-//!   buffer. In auto mode (the default) it's saved straight away; asking
-//!   first, it's highlighted and waits for you: accept it (`Space y`, or `y`
-//!   in the panel) and the file is saved; reject it (`Space n`) and it's
-//!   undone. Claude Code's own file-writing tools are turned off;
+//!   buffer. In auto mode (the default) it's saved straight away. Asking
+//!   first, it waits in the document, drawn as a diff (the removed lines
+//!   above it as virtual lines, the new text highlighted, a hint after it):
+//!   with the cursor on it, `Space y` keeps it (the file is saved) and
+//!   `Space n` puts the old text back. `Space o` / `Space u` go to the
+//!   next / previous change and `Space O` lists them. Claude Code's own
+//!   file-writing tools are turned off;
 //! - `approve` answers Claude Code's permission prompts (running a shell
 //!   command, say) with Allow and Deny in the panel. In auto mode Claude
 //!   Code runs with `--permission-mode auto`, so it only asks about what its
@@ -34,9 +37,9 @@
 //! |---|---|
 //! | `Space i` | open the panel and type a message |
 //! | `Space I` | show or hide the panel |
-//! | `Space y` / `Space n` | accept / reject what Claude is waiting on |
-//! | `Space Y` | accept everything waiting |
-//! | `Space o` | go to the proposed edit |
+//! | `Space y` / `Space n` | accept / reject the change the cursor is on |
+//! | `Space Y` / `Space N` | accept / reject everything waiting |
+//! | `Space o` / `Space u` / `Space O` | next / previous change / list them |
 //!
 //! In the prompt box, Enter starts a new line, `Ctrl-Enter` sends and `Esc`
 //! leaves the box. The panel then has the keys: `f`, `a` or Enter to type
@@ -108,12 +111,11 @@ pub(crate) enum Entry {
     Note(String),
 }
 
-/// Something waiting for the user.
+/// Something waiting for the user in the panel. (Changes to files wait in
+/// the files themselves: `State::changes`.)
 pub(crate) enum Pending {
     /// Claude Code asks to use a tool.
     Approval { id: Value, tool: String, input: Value },
-    /// An edit made in a buffer, highlighted.
-    Edit(mcp::Proposal),
 }
 
 pub(crate) struct State {
@@ -139,6 +141,11 @@ pub(crate) struct State {
     waiting: Vec<String>,
     transcript: Vec<Entry>,
     pub(crate) pending: VecDeque<Pending>,
+    /// Changes Claude made, drawn in their buffers and waiting to be
+    /// accepted or rejected there.
+    pub(crate) changes: Vec<mcp::Proposal>,
+    /// The last change's number, for naming each one's decorations layer.
+    pub(crate) next_change: u32,
     /// An edit to a file that's being opened first.
     opening: Option<(Value, mcp::EditArgs)>,
     /// Edits accepted this session, for the status bar.
@@ -171,6 +178,8 @@ thread_local! {
         waiting: Vec::new(),
         transcript: Vec::new(),
         pending: VecDeque::new(),
+        changes: Vec::new(),
+        next_change: 0,
         opening: None,
         accepted: 0,
         last_prompt: None,
@@ -195,10 +204,14 @@ impl Guest for Claude {
             ("claude-cancel", "Stop Claude's reply"),
             ("claude-new", "Start a new conversation with Claude"),
             ("claude-retry", "Send your last message to Claude again"),
-            ("claude-accept", "Accept what Claude is waiting on: an edit, or using a tool"),
-            ("claude-reject", "Reject what Claude is waiting on: an edit, or using a tool"),
-            ("claude-accept-all", "Accept everything Claude is waiting on"),
-            ("claude-goto", "Go to the edit Claude proposes, in the editor"),
+            ("claude-accept", "Accept Claude's change the cursor is on (or let it use the tool it asks for)"),
+            ("claude-reject", "Reject Claude's change the cursor is on (or refuse the tool it asks for)"),
+            ("claude-accept-all", "Accept every change and tool use Claude is waiting on"),
+            ("claude-reject-all", "Reject every change and tool use Claude is waiting on"),
+            ("claude-goto", "Go to Claude's next change, in the files"),
+            ("claude-previous-change", "Go to Claude's previous change, in the files"),
+            ("claude-changes", "List Claude's changes waiting, to go to one"),
+            ("claude-goto-change", "Go to one of Claude's changes (from the list)"),
             ("claude-mode", "Switch Claude between auto mode (edits saved without asking) and asking first"),
             ("claude-program", "Run this program as Claude Code (a path; for the config plugin)"),
         ];
@@ -214,7 +227,12 @@ impl Guest for Claude {
             ("normal", "<space>y", "claude-accept"),
             ("normal", "<space>n", "claude-reject"),
             ("normal", "<space>Y", "claude-accept-all"),
+            ("normal", "<space>N", "claude-reject-all"),
+            // Going to changes is selecting, so on the right hand: o next,
+            // u previous (as for words), O the list.
             ("normal", "<space>o", "claude-goto"),
+            ("normal", "<space>u", "claude-previous-change"),
+            ("normal", "<space>O", "claude-changes"),
             // Typing is a change of mode, so on the left hand, as in the editor.
             (PANEL_MODE, "f", "claude"),
             (PANEL_MODE, "a", "claude"),
@@ -223,6 +241,8 @@ impl Guest for Claude {
             (PANEL_MODE, "n", "claude-reject"),
             (PANEL_MODE, "Y", "claude-accept-all"),
             (PANEL_MODE, "o", "claude-goto"),
+            (PANEL_MODE, "u", "claude-previous-change"),
+            (PANEL_MODE, "O", "claude-changes"),
             (PANEL_MODE, "c", "claude-cancel"),
             (PANEL_MODE, "<c-c>", "claude-cancel"),
             (PANEL_MODE, "r", "claude-retry"),
@@ -248,15 +268,21 @@ impl Guest for Claude {
                 "claude-retry" => retry(state),
                 "claude-accept" => resolve(state, true),
                 "claude-reject" => resolve(state, false),
-                "claude-accept-all" => {
-                    if state.pending.is_empty() {
-                        ed::message("claude: nothing is waiting for you");
-                    }
-                    while !state.pending.is_empty() {
-                        resolve(state, true);
+                "claude-accept-all" => resolve_all(state, true),
+                "claude-reject-all" => resolve_all(state, false),
+                "claude-goto" => goto(state, mcp::step(state, true)),
+                "claude-previous-change" => goto(state, mcp::step(state, false)),
+                "claude-changes" => {
+                    if state.changes.is_empty() {
+                        ed::message("claude: no changes are waiting");
+                    } else {
+                        mcp::open_list(state);
                     }
                 }
-                "claude-goto" => goto(state),
+                "claude-goto-change" => {
+                    let found = arg.as_deref().and_then(|layer| mcp::change_named(state, layer));
+                    goto(state, found);
+                }
                 "claude-mode" => switch_mode(state),
                 "claude-program" => match arg {
                     Some(program) if !program.is_empty() => state.program = program,
@@ -312,13 +338,17 @@ fn toggle(state: &mut State) {
 
 /// Show the edit waiting for the user in the editor, selected, and give the
 /// editor the keys.
-fn goto(state: &mut State) {
-    let Some(Pending::Edit(proposal)) = state.pending.iter().find(|p| matches!(p, Pending::Edit(_))) else {
-        ed::message("claude: no edit is waiting");
+/// Go to a change (by its index in `changes`), giving the editor the keys.
+fn goto(state: &mut State, change: Option<usize>) {
+    let Some(proposal) = change.and_then(|i| state.changes.get(i)) else {
+        ed::message("claude: no changes are waiting");
         return;
     };
     if mcp::show(proposal) {
         panels::focus_panel(None);
+        let count = state.changes.len();
+        let more = if count > 1 { format!(" ({count} waiting; Space o / Space u for the others)") } else { String::new() };
+        ed::message(&format!("Claude's change to {}: Space y accepts, Space n rejects{more}", proposal.file));
     }
 }
 
@@ -511,10 +541,9 @@ fn new_conversation(state: &mut State) {
         state.stopping = true;
         process::kill(claude);
     }
-    for pending in std::mem::take(&mut state.pending) {
-        if let Pending::Edit(proposal) = pending {
-            mcp::finish_edit(state, proposal, false);
-        }
+    state.pending.clear();
+    for proposal in std::mem::take(&mut state.changes) {
+        mcp::finish_edit(state, proposal, false);
     }
     state.session = None;
     state.busy = false;
@@ -523,12 +552,38 @@ fn new_conversation(state: &mut State) {
 }
 
 /// Accept or reject the first thing waiting for the user.
+/// Accept or reject: the change the cursor is on, in the document; or else
+/// the first tool use Claude asks about.
 fn resolve(state: &mut State, accept: bool) {
+    if let Some(index) = mcp::change_at_cursor(state) {
+        let proposal = state.changes.remove(index);
+        mcp::finish_edit(state, proposal, accept);
+        return;
+    }
     match state.pending.pop_front() {
         Some(Pending::Approval { id, input, .. }) => mcp::answer_approval(state, &id, input, accept),
-        Some(Pending::Edit(proposal)) => mcp::finish_edit(state, proposal, accept),
+        None if !state.changes.is_empty() => {
+            ed::message("claude: put the cursor on one of Claude's changes first (Space o goes to the next)")
+        }
         None => ed::message("claude: nothing is waiting for you"),
     }
+}
+
+/// Accept or reject everything waiting: every change, and every tool use.
+fn resolve_all(state: &mut State, accept: bool) {
+    if state.changes.is_empty() && state.pending.is_empty() {
+        ed::message("claude: nothing is waiting for you");
+        return;
+    }
+    let back = ed::get_buffer_id();
+    for proposal in std::mem::take(&mut state.changes) {
+        mcp::finish_edit(state, proposal, accept);
+    }
+    while let Some(Pending::Approval { id, input, .. }) = state.pending.pop_front() {
+        mcp::answer_approval(state, &id, input, accept);
+    }
+    // Deciding switches to each change's buffer; come back to where the user was.
+    ed::run_command("switch-buffer", Some(&back.to_string()));
 }
 
 fn ui_event(state: &mut State, ui: UiEvent) {
@@ -679,7 +734,7 @@ fn process_exited(state: &mut State, exit: ProcessExit) {
             state.transcript.push(Entry::Error(format!("Claude Code stopped ({code}){detail}")));
         }
         // Its requests went with it; edits stay for the user to decide.
-        state.pending.retain(|p| matches!(p, Pending::Edit(_)));
+        state.pending.clear();
         state.opening = None;
     } else if Some(exit.id) == state.bridge {
         state.bridge = None;
@@ -696,7 +751,7 @@ fn redraw(state: &mut State) {
     {
         state.panel = None;
     }
-    let (text, role) = if !state.pending.is_empty() {
+    let (text, role) = if !state.pending.is_empty() || !state.changes.is_empty() {
         ("claude: waiting for you".to_string(), Role::Warning)
     } else if state.busy {
         ("claude: working…".to_string(), Role::Accent)

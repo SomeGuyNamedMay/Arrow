@@ -20,7 +20,7 @@ use crate::terminal::{self, Panel, Started, TerminalConfig};
 
 /// Shown while plugins load, and the scratch buffer's text afterwards.
 const WELCOME: &str = "\
-Welcome to Arrow, a Kakoune-style editor.
+Welcome to Arrow, a Kakoune-style editor. New here? Press : and run tutor.
 
 Editing happens at dots: cursors that are also selections. . adds a dot on the
 line below the newest one, and , removes the oldest. Every command below acts at

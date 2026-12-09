@@ -20,6 +20,7 @@ const BUNDLED: &[(&str, &str)] = &[
     ("lsp", "lsp"),
     ("lens", "lens"),
     ("keyboard", "keyboard"),
+    ("tutor", "tutor"),
     ("config-example", "config-example"),
 ];
 

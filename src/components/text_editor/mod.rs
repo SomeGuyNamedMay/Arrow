@@ -19,7 +19,7 @@ use iced::widget::text::{LineHeight, Span, Wrapping};
 use iced::widget::{Column, container, responsive, rich_text, row, span, text};
 use iced::{Color, Element, Fill, Font, Radians, Size};
 
-pub use decorations::{Decoration, LineStyle, LineText, Look, Reveal};
+pub use decorations::{Decoration, LineStyle, LineText, Look, Reveal, VirtualLine, VirtualLines};
 use decorations::LineLook;
 pub use editor::{Editor, Selection};
 
@@ -141,7 +141,12 @@ impl TextEditor {
         // up to a screenful of lines.
         let plain = LineLook::default();
         let look_of = |n: usize| line_looks.get(&n).unwrap_or(&plain);
-        let height_of = |n: usize| LINE_HEIGHT * look_of(n).scale;
+        // A line's height, with the virtual lines drawn above it (a proposed
+        // change's removed lines, say), each a normal line high.
+        let height_of = |n: usize| {
+            let look = look_of(n);
+            LINE_HEIGHT * look.scale + LINE_HEIGHT * look.above.len() as f32
+        };
 
         // Scroll just enough to show the cursor's line.
         let mut top = self.top_line.get().min(line_count - 1);
@@ -240,7 +245,7 @@ impl TextEditor {
                 .width(Fill)
                 .height(LINE_HEIGHT * look.scale)
                 .clip(true);
-            if look.code_background {
+            let line: Element<'a, Message> = if look.code_background {
                 line.style(move |_| container::Style {
                     background: Some(palette.editor_code_background.into()),
                     ..Default::default()
@@ -248,7 +253,31 @@ impl TextEditor {
                 .into()
             } else {
                 line.into()
+            };
+            if look.above.is_empty() {
+                return line;
             }
+            // Virtual lines first, set in the gutter like real ones but with no
+            // number: they aren't in the buffer, and the cursor never goes there.
+            let mut stacked: Vec<Element<'a, Message>> = look
+                .above
+                .iter()
+                .map(|virtual_line| {
+                    let blank = format!("{:width$}", "", width = sign_width + gutter_width + 1);
+                    let gutter = text(blank).font(Font::MONOSPACE).size(FONT_SIZE).line_height(LineHeight::Absolute(LINE_HEIGHT.into()));
+                    let spans: Vec<Span<'static, (), Font>> = vec![span(virtual_line.text.clone())
+                        .color(role_color(&palette, virtual_line.role))
+                        .strikethrough(virtual_line.strikethrough)];
+                    let content = rich_text(spans)
+                    .font(Font::MONOSPACE)
+                    .size(FONT_SIZE)
+                    .line_height(LineHeight::Absolute(LINE_HEIGHT.into()))
+                    .wrapping(Wrapping::None);
+                    container(row![gutter, content]).width(Fill).height(LINE_HEIGHT).clip(true).into()
+                })
+                .collect();
+            stacked.push(line);
+            Column::with_children(stacked).into()
         });
 
         Column::with_children(lines).into()

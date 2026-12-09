@@ -8,13 +8,16 @@
 
 use serde_json::{Value, json};
 
-use crate::arrow::plugin::decorations::{self, Decoration, LineStyle, Reveal};
+use crate::arrow::plugin::decorations::{self, Decoration, LineStyle, LineText, Reveal, VirtualLine, VirtualLines};
 use crate::arrow::plugin::editor as ed;
-use crate::arrow::plugin::types::{Role, Selection};
-use crate::{Pending, State};
+use crate::arrow::plugin::types::{Menu, MenuItem, Role, Selection};
+use crate::{Entry, Pending, State};
 
-/// The decorations layer that highlights a proposed edit.
-const LAYER: &str = "claude";
+/// Each proposed change has a decorations layer of its own, named this and
+/// its number, so each goes away on its own when it's decided.
+const LAYER: &str = "claude-change-";
+/// Most removed lines drawn above a change.
+const MAX_REMOVED_LINES: usize = 200;
 /// Most text one answer carries.
 const MAX_TEXT: usize = 400_000;
 
@@ -25,15 +28,21 @@ pub struct EditArgs {
     new: String,
 }
 
-/// An edit made in a buffer, waiting for the user.
+/// A change Claude made in a buffer, drawn there as a diff (the removed
+/// lines above, the new text highlighted) and waiting for the user to accept
+/// or reject it in place.
 pub struct Proposal {
     pub id: Value,
     pub file: String,
-    buffer: u32,
-    /// Where the new text starts, in characters.
-    start: u32,
+    pub buffer: u32,
+    /// Where the new text starts, in characters. Kept up to date as other
+    /// changes in the buffer are made and undone; an edit of the user's in
+    /// between is found again by searching (see [`locate`]).
+    pub start: u32,
     pub old: String,
     pub new: String,
+    /// Its decorations layer.
+    layer: String,
 }
 
 /// One message from Claude Code.
@@ -262,6 +271,9 @@ fn apply(state: &mut State, id: Value, edit: EditArgs, buffer: u32) {
     let new_len = edit.new.chars().count() as u32;
     ed::edit(start, start + old_len, &edit.new);
     ed::set_selection(Selection { anchor: start, cursor: start });
+    // Changes after it in this buffer have moved.
+    shift_changes(state, buffer, start, i64::from(new_len) - i64::from(old_len));
+    state.next_change += 1;
     let proposal = Proposal {
         id,
         file: edit.file,
@@ -269,40 +281,40 @@ fn apply(state: &mut State, id: Value, edit: EditArgs, buffer: u32) {
         start,
         old: edit.old,
         new: edit.new,
+        layer: format!("{LAYER}{}", state.next_change),
     };
     // Auto mode: no waiting. The edit is kept and saved now, as if accepted;
     // `u` in the file still undoes it (then save again).
     if state.auto {
         let file = proposal.file.clone();
         finish_edit(state, proposal, true);
-        state.transcript.push(crate::Entry::Note(format!("↳ edited and saved {file}")));
-        ed::message(&format!("Claude edited {file} (auto mode; u undoes it)"));
+        state.transcript.push(Entry::Note(format!("↳ edited and saved {file}")));
+        ed::message(&format!("Claude edited {file} (auto mode; z undoes it)"));
         return;
     }
-    highlight(start, new_len);
-    ed::message("Claude proposes an edit: Space y accepts, Space n rejects, Space o shows it");
-    state.pending.push_back(Pending::Edit(proposal));
+    draw(&proposal);
+    ed::message("Claude proposes a change, shown in place: on it, Space y accepts and Space n rejects");
+    state.changes.push(proposal);
 }
 
-/// Switch to a proposed edit's buffer and select its new text. False if the
-/// buffer has been closed.
-pub fn show(proposal: &Proposal) -> bool {
-    if ed::get_buffer_id() != proposal.buffer && !ed::switch_buffer(proposal.buffer) {
-        ed::message("claude: that file has been closed");
-        return false;
+/// Move the changes in `buffer` that start after `at` by `by` characters:
+/// the text before them grew or shrank.
+fn shift_changes(state: &mut State, buffer: u32, at: u32, by: i64) {
+    for change in state.changes.iter_mut().filter(|c| c.buffer == buffer && c.start > at) {
+        change.start = (i64::from(change.start) + by).max(0) as u32;
     }
-    let len = proposal.new.chars().count() as u32;
-    let end = proposal.start + len.saturating_sub(1);
-    ed::set_selection(Selection { anchor: proposal.start, cursor: end });
-    true
 }
 
-/// Mark the new text (or, for a deletion, the line it was on).
-fn highlight(start: u32, len: u32) {
-    let decorations = if len > 0 {
+/// Draw a change in its buffer (the current one): the lines it removed
+/// above it, struck through, its new text highlighted, and what to press
+/// after its first line.
+fn draw(proposal: &Proposal) {
+    let start = proposal.start;
+    let new_len = proposal.new.chars().count() as u32;
+    let highlight = if new_len > 0 {
         vec![Decoration {
             start,
-            end: start + len,
+            end: start + new_len,
             role: Some(Role::Success),
             bold: false,
             italic: false,
@@ -316,14 +328,147 @@ fn highlight(start: u32, len: u32) {
     } else {
         Vec::new()
     };
-    let lines = [LineStyle {
+    let hint = LineStyle {
         at: start,
         scale: 100,
-        code_background: len == 0,
-        sign: None,
-        after: None,
-    }];
-    decorations::set_layer(LAYER, &decorations, &lines);
+        code_background: false,
+        sign: Some(LineText { text: "◆".to_string(), role: Role::Accent }),
+        after: Some(LineText { text: "Claude: Space y accept · Space n reject".to_string(), role: Role::Accent }),
+    };
+    decorations::set_layer(&proposal.layer, &highlight, &[hint]);
+    let removed: Vec<VirtualLine> = removed_lines(proposal)
+        .into_iter()
+        .map(|text| VirtualLine { text, role: Role::Error, strikethrough: true })
+        .collect();
+    decorations::set_virtual_lines(&proposal.layer, &[VirtualLines { at: start, lines: removed }]);
+}
+
+/// The whole lines the change replaced, as they were: the old text with the
+/// rest of the lines it was on. Nothing for an insertion.
+fn removed_lines(proposal: &Proposal) -> Vec<String> {
+    if proposal.old.is_empty() {
+        return Vec::new();
+    }
+    let start = proposal.start;
+    let new_end = start + proposal.new.chars().count() as u32;
+    let before = ed::slice(ed::line_start(start), start);
+    // Old text ending in a newline replaced whole lines: nothing after it was
+    // on them. Otherwise the line goes on after the new text.
+    let (old, after) = match proposal.old.strip_suffix('\n') {
+        Some(old) => (old, String::new()),
+        None => (proposal.old.as_str(), ed::slice(new_end, ed::line_end(new_end).max(new_end))),
+    };
+    let after = after.strip_suffix('\n').unwrap_or(&after).to_string();
+    let whole = format!("{before}{old}{after}");
+    let mut lines: Vec<String> = whole.split('\n').map(str::to_string).collect();
+    if lines.len() > MAX_REMOVED_LINES {
+        let more = lines.len() - MAX_REMOVED_LINES;
+        lines.truncate(MAX_REMOVED_LINES);
+        lines.push(format!("… {more} more removed lines"));
+    }
+    lines
+}
+
+/// Where a change's new text starts now, in its buffer (the current one):
+/// where it was left, or, if the user has edited the text around it since,
+/// wherever its new text is (if it's there exactly once). None once it's
+/// gone.
+fn locate(proposal: &Proposal) -> Option<u32> {
+    let new_len = proposal.new.chars().count() as u32;
+    if new_len == 0 {
+        return (proposal.start <= ed::len()).then_some(proposal.start);
+    }
+    if ed::slice(proposal.start, proposal.start + new_len) == proposal.new {
+        return Some(proposal.start);
+    }
+    let text = ed::slice(0, ed::len());
+    if text.matches(proposal.new.as_str()).count() == 1 {
+        let byte = text.find(proposal.new.as_str())?;
+        return Some(text[..byte].chars().count() as u32);
+    }
+    None
+}
+
+/// The change the cursor is on, in the current buffer: one whose lines
+/// (counting the line its removed lines are drawn above) hold the cursor.
+pub fn change_at_cursor(state: &State) -> Option<usize> {
+    let buffer = ed::get_buffer_id();
+    let line = ed::line_index(ed::get_selection().cursor);
+    state.changes.iter().position(|change| {
+        if change.buffer != buffer {
+            return false;
+        }
+        let start = locate(change).unwrap_or(change.start);
+        let len = change.new.chars().count() as u32;
+        let (first, last) = (ed::line_index(start), ed::line_index(start + len.saturating_sub(1)));
+        (first..=last).contains(&line)
+    })
+}
+
+/// Go to a change: its buffer, with its new text selected (or the cursor
+/// where its text was removed). False if its buffer has been closed.
+pub fn show(proposal: &Proposal) -> bool {
+    if ed::get_buffer_id() != proposal.buffer && !ed::switch_buffer(proposal.buffer) {
+        ed::message("claude: that file has been closed");
+        return false;
+    }
+    let start = locate(proposal).unwrap_or(proposal.start);
+    let len = proposal.new.chars().count() as u32;
+    ed::set_selection(Selection { anchor: start, cursor: start + len.saturating_sub(1) });
+    true
+}
+
+/// The change after the cursor (or, with `next` false, before it), going
+/// round from the last to the first. Changes are in order by buffer, then
+/// position.
+pub fn step(state: &State, next: bool) -> Option<usize> {
+    let here = (ed::get_buffer_id(), ed::get_selection().cursor);
+    let mut order: Vec<usize> = (0..state.changes.len()).collect();
+    order.sort_by_key(|&i| (state.changes[i].buffer, state.changes[i].start));
+    let place = |i: &usize| (state.changes[*i].buffer, state.changes[*i].start);
+    if next {
+        order.iter().find(|i| place(i) > here).or(order.first()).copied()
+    } else {
+        // Before the line the cursor is on, so the change it's in is skipped.
+        let line_start = (here.0, ed::line_start(here.1));
+        order.iter().rev().find(|i| place(i) < line_start).or(order.last()).copied()
+    }
+}
+
+/// A menu of every change waiting, to go to one.
+pub fn open_list(state: &State) {
+    let current = ed::get_buffer_id();
+    let items = state
+        .changes
+        .iter()
+        .map(|change| {
+            // Lines are only known for the current buffer without switching.
+            let line = if change.buffer == current { format!(":{}", ed::line_index(change.start) + 1) } else { String::new() };
+            let first = |text: &str| text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
+            let what = match (change.old.is_empty(), change.new.is_empty()) {
+                (true, _) => format!("+ {}", first(&change.new)),
+                (_, true) => format!("- {}", first(&change.old)),
+                _ => format!("{} → {}", first(&change.old), first(&change.new)),
+            };
+            MenuItem {
+                label: format!("{}{line}", change.file),
+                value: change.layer.clone(),
+                annotation: String::new(),
+                detail: what.chars().take(120).collect(),
+            }
+        })
+        .collect();
+    crate::arrow::plugin::ui::open_menu(&Menu {
+        prompt: "Claude's changes".to_string(),
+        input: String::new(),
+        items,
+        on_select: "claude-goto-change".to_string(),
+    });
+}
+
+/// The change with this layer name (what the list's items carry).
+pub fn change_named(state: &State, layer: &str) -> Option<usize> {
+    state.changes.iter().position(|change| change.layer == layer)
 }
 
 /// The user decided about an edit: keep it and save, or put the old text back.
@@ -331,8 +476,9 @@ pub fn finish_edit(state: &mut State, proposal: Proposal, accept: bool) {
     if ed::get_buffer_id() != proposal.buffer && !ed::switch_buffer(proposal.buffer) {
         return answer(state, &proposal.id, "The file was closed before the user decided; nothing changed.", true);
     }
-    decorations::clear_layer(LAYER);
+    decorations::clear_layer(&proposal.layer);
     let new_len = proposal.new.chars().count() as u32;
+    let old_len = proposal.old.chars().count() as u32;
     if accept {
         // `write` is queued, and saves whichever buffer is current when it
         // runs. Several edits accepted in one go (auto mode, or accept-all)
@@ -342,8 +488,10 @@ pub fn finish_edit(state: &mut State, proposal: Proposal, accept: bool) {
         ed::run_command("write", None);
         state.accepted += 1;
         answer(state, &proposal.id, "The user accepted the edit; it's in the file, saved.", false);
-    } else if ed::slice(proposal.start, proposal.start + new_len) == proposal.new {
-        ed::edit(proposal.start, proposal.start + new_len, &proposal.old);
+    } else if let Some(start) = locate(&proposal) {
+        ed::edit(start, start + new_len, &proposal.old);
+        // Changes after it in this buffer move back.
+        shift_changes(state, proposal.buffer, start, i64::from(old_len) - i64::from(new_len));
         answer(state, &proposal.id, "The user rejected this edit, and it was undone. Ask them what they'd like instead.", true);
     } else {
         let message = "The user rejected this edit, but the text had changed meanwhile, so it couldn't be undone automatically.";

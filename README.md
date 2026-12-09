@@ -33,6 +33,12 @@ embedded in the executable.
 
 ## Using it
 
+New to Arrow? Run `:tutor`. It's a hands-on tutorial in the style of
+vimtutor: lessons with lines to practise on, in a scratch buffer that's never
+saved (`:tutor-reset` starts it again). The keys it shows are looked up from
+the bindings in effect when it opens, so they're right even after your
+`config.wasm` rebinds some.
+
 Editing happens at **dots**: cursors that are also selections. You select
 first, then act, and every command acts at every dot at once.
 
@@ -81,9 +87,10 @@ left.** Editing keys sit where they fit.
 | `:markdown-inline` | turn the inline Markdown preview off or on (see below) |
 | `Space i` | open the Claude Code panel and type a message (see below) |
 | `Space I` | show or hide the Claude panel |
-| `Space y`, `Space n` | accept or reject what Claude is waiting on: an edit, or running a tool |
-| `Space Y` | accept everything Claude is waiting on |
-| `Space o` | go to the edit Claude proposes |
+| `Space y`, `Space n` | accept or reject Claude's change the cursor is on (or, with none there, the tool it asks to use) |
+| `Space Y`, `Space N` | accept or reject everything Claude is waiting on |
+| `Space o`, `Space u` | go to Claude's next / previous change, in the files |
+| `Space O` | list Claude's changes waiting, to go to one |
 | `Ctrl-w` or click | move the keys to the next panel (or the one clicked), and back to the editor |
 | `Ctrl-t` or `Space t` | open the terminal and type into it (in the terminal, `Ctrl-t` goes back to the editor) |
 | `Alt-t` | show or hide the terminal |
@@ -443,11 +450,17 @@ editor rather than around it:
     and Claude Code runs in its own auto permission mode
     (`--permission-mode auto`), deciding which tool uses are safe. Anything
     it still wants checked (a risky shell command, say) waits in the panel
-    for you to allow or deny. `u` in a file undoes Claude's edit there;
-  - **asking first**: each edit is highlighted and the panel shows the
-    diff. Accept it (`Space y`) and the file is saved; reject it (`Space n`)
-    and it's undone; `Space o` takes you to it. Every shell command and
-    other tool that needs permission waits for you to allow or deny it.
+    for you to allow or deny. `z` in a file undoes Claude's edit there;
+  - **asking first**: each change waits for you in the file itself, drawn
+    as a diff: the lines it removes above it in red, struck through (they
+    aren't in the file, and the cursor skips them), its new text in green,
+    and `◆ Claude: Space y accept · Space n reject` after its first line.
+    With the cursor on it, `Space y` keeps it and saves the file, and
+    `Space n` puts the old text back. `Space o` and `Space u` go to the next
+    and previous change (across files), `Space O` lists them all, and
+    `Space Y` / `Space N` decide every one at once. The panel only says how
+    many are waiting. Every shell command and other tool that needs
+    permission waits in the panel for you to allow or deny it.
 
   Switching restarts Claude Code in the new mode with your next message
   (after the reply it's working on), carrying on the same conversation.
@@ -637,6 +650,9 @@ its text. A decoration covers a range of characters and can:
 Line styles make a whole line bigger (`scale`, a percentage) or shade it,
 put a sign in the gutter before its number (git's `+` and `~`), or show
 text after its end that isn't part of the buffer (git blame).
+Virtual lines (`set-virtual-lines`) are whole lines drawn above a line that
+aren't in the buffer either: the cursor never goes into them, and they move
+with the text. Claude's changes use them for the lines a change removes.
 Each plugin's decorations live in named layers per buffer, and setting a
 layer replaces it. When the text changes, the editor moves decorations along
 with it and drops the ones the change touched, so the plugin can recompute

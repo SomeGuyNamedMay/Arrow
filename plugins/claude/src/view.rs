@@ -12,8 +12,6 @@ use crate::{Entry, PROMPT, Pending, State, span};
 
 /// Most entries shown; older ones are still part of the conversation.
 const MAX_ENTRIES: usize = 200;
-/// Most lines of each side of a diff shown.
-const MAX_DIFF_LINES: usize = 60;
 
 pub fn content(state: &State) -> PanelContent {
     let mut widgets = vec![Widget {
@@ -57,6 +55,20 @@ pub fn content(state: &State) -> PanelContent {
     if let Some(pending) = state.pending.front() {
         waiting(&mut widgets, pending, state.pending.len());
     }
+    // Changes wait in the files themselves, drawn as diffs; here is only how
+    // many, and how to get to them.
+    if !state.changes.is_empty() {
+        let count = state.changes.len();
+        let title = if count == 1 { "1 change waiting in your files".to_string() } else { format!("{count} changes waiting in your files") };
+        widgets.push(text("changes", None, vec![bold(&title, Role::Heading)]));
+        let keys = [("o", "go to the next"), ("u", "the previous"), ("O", "list them")];
+        widgets.push(text("changes-keys", None, key_hints(&keys)));
+        widgets.push(text(
+            "changes-how",
+            None,
+            vec![muted("On a change: Space y accepts, Space n rejects. Space Y / Space N: all of them.")],
+        ));
+    }
     widgets.push(widget("divider", None, WidgetKind::Divider));
 
     for (n, entry) in state.transcript.iter().enumerate().rev().take(MAX_ENTRIES) {
@@ -73,43 +85,24 @@ pub fn content(state: &State) -> PanelContent {
     PanelContent::Widgets(widgets)
 }
 
-/// The first thing waiting for the user, in a card with its buttons.
+/// The first tool use Claude asks about, in a card with its keys.
 fn waiting(widgets: &mut Vec<Widget>, pending: &Pending, count: usize) {
     widgets.push(widget("waiting", None, WidgetKind::Column(BoxStyle::Card)));
     let more = if count > 1 { format!(" ({} more after this)", count - 1) } else { String::new() };
-    let (yes, no) = match pending {
-        Pending::Edit(proposal) => {
-            let title = format!("Claude proposes an edit to {}{more}", proposal.file);
-            widgets.push(text("waiting-title", Some("waiting"), vec![bold(&title, Role::Heading)]));
-            widgets.push(widget("diff", Some("waiting"), WidgetKind::Column(BoxStyle::Code)));
-            let mut lines = Vec::new();
-            lines.extend(diff_lines(&proposal.old, "- ", Role::Error));
-            lines.extend(diff_lines(&proposal.new, "+ ", Role::Success));
-            for (n, line) in lines.into_iter().enumerate() {
-                widgets.push(text(&format!("diff-{n}"), Some("diff"), vec![line]));
-            }
-            ("accept", "reject")
-        }
-        Pending::Approval { tool, input, .. } => {
-            let title = format!("Claude wants to use {tool}{more}");
-            widgets.push(text("waiting-title", Some("waiting"), vec![bold(&title, Role::Heading)]));
-            widgets.push(widget("asked", Some("waiting"), WidgetKind::Column(BoxStyle::Code)));
-            widgets.push(text("asked-text", Some("asked"), vec![mono(&describe(input), Role::Normal)]));
-            ("allow", "deny")
-        }
-    };
-    let mut keys = vec![("y", yes), ("n", no)];
-    if matches!(pending, Pending::Edit(_)) {
-        keys.push(("o", "go to it"));
-    }
+    let Pending::Approval { tool, input, .. } = pending;
+    let title = format!("Claude wants to use {tool}{more}");
+    widgets.push(text("waiting-title", Some("waiting"), vec![bold(&title, Role::Heading)]));
+    widgets.push(widget("asked", Some("waiting"), WidgetKind::Column(BoxStyle::Code)));
+    widgets.push(text("asked-text", Some("asked"), vec![mono(&describe(input), Role::Normal)]));
+    let mut keys = vec![("y", "allow"), ("n", "deny")];
     if count > 1 {
-        keys.push(("Y", "accept all"));
+        keys.push(("Y", "allow all"));
     }
     widgets.push(text("answer", Some("waiting"), key_hints(&keys)));
     widgets.push(text(
         "answer-editor",
         Some("waiting"),
-        vec![muted("From the editor: Space y, Space n, Space o, Space Y.")],
+        vec![muted("From the editor: Space y, Space n.")],
     ));
 }
 
@@ -122,20 +115,6 @@ fn key_hints(keys: &[(&str, &str)]) -> Vec<StyledSpan> {
         }
         spans.push(StyledSpan { bold: true, ..mono(key, Role::Accent) });
         spans.push(span(&format!(" {does}"), Role::Muted));
-    }
-    spans
-}
-
-/// Each line of `text`, marked `-` or `+`.
-fn diff_lines(text: &str, mark: &str, role: Role) -> Vec<StyledSpan> {
-    let lines: Vec<&str> = text.lines().collect();
-    let mut spans: Vec<StyledSpan> = lines
-        .iter()
-        .take(MAX_DIFF_LINES)
-        .map(|line| mono(&format!("{mark}{line}"), role))
-        .collect();
-    if lines.len() > MAX_DIFF_LINES {
-        spans.push(mono(&format!("{mark}… {} more lines", lines.len() - MAX_DIFF_LINES), Role::Muted));
     }
     spans
 }

@@ -70,9 +70,30 @@ interface decorations {
         after: option<line-text>,
     }
 
+    /// A line drawn that isn't in the buffer.
+    record virtual-line {
+        text: string,
+        role: role,
+        strikethrough: bool,
+    }
+
+    /// Lines drawn above a line of the buffer, without being part of it:
+    /// the lines a proposed change would remove, say. They move with the
+    /// text like a line style, and the cursor never goes into them.
+    record virtual-lines {
+        /// Any character on the line they go above. They move with it.
+        at: u32,
+        lines: list<virtual-line>,
+    }
+
     /// Replace this plugin's layer `layer` (any name) in the current buffer.
-    /// Ranges outside the text are dropped.
+    /// Ranges outside the text are dropped. The layer's virtual lines are
+    /// kept (`set-virtual-lines` replaces those).
     set-layer: func(layer: string, decorations: list<decoration>, lines: list<line-style>);
-    /// Empty this plugin's layer in the current buffer.
+    /// Replace the virtual lines of this plugin's layer `layer` in the
+    /// current buffer, making the layer if there isn't one.
+    set-virtual-lines: func(layer: string, lines: list<virtual-lines>);
+    /// Empty this plugin's layer in the current buffer, virtual lines
+    /// included.
     clear-layer: func(layer: string);
 }

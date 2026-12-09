@@ -1,5 +1,7 @@
 # Arrow
 
+# Arrow
+
 A Kakoune-style modal text editor in Rust (iced GUI). The host stores text and
 draws it; **all editing behaviour comes from WebAssembly component plugins**
 (wasmtime), including the built-in modes, motions, undo and key bindings.
@@ -98,13 +100,18 @@ plugins/
                          lens.rs (code lenses)
   claude/                Claude Code: chat panel, and an MCP server (through
                          `arrow mcp-bridge`) exposing buffers, the selection,
-                         edits for approval and permission prompts
+                         edits for approval (drawn inline as diffs, one
+                         decorations layer and virtual lines per change,
+                         decided in the document) and permission prompts
   lens/                  Lapce-style code lens: the outline full size, other
                          lines shrunk (line-style scales down to 10%), from
                          queries/<language>/lens.scm or indentation
   keyboard/              the keyboard panel (`:keyboard`, Alt-?): press a key
                          to see its operations in every mode; its panel mode's
                          fallback catches typed keys, buttons the rest
+  tutor/                 the tutorial (`:tutor`): lessons in src/tutor.txt,
+                         keys written as `{{command}}` and filled in from
+                         `list-bindings` when it opens
   config-example/        an example config plugin (built, not bundled; tests
                          load it)
 tests/fixtures/          demo tree-sitter grammar + config used by syntax tests
@@ -125,7 +132,10 @@ tests/fixtures/          demo tree-sitter grammar + config used by syntax tests
       revision counter;
     - decorations (`text_editor/decorations.rs`) shift with the text in
       `Editor::replace` (dropped where an edit touches them, all cleared by
-      `restore`), so they're never drawn over the wrong text;
+      `restore`), so they're never drawn over the wrong text. Virtual lines
+      (`set-virtual-lines`, drawn above a line, not in the buffer) are kept
+      on the same layers and shift the same way; the view counts them in
+      each line's height;
     - `syntax.captures` runs plugins' queries over the host's tree, and
       `node-covering` / `node-children` step through it a node at a time
       (`SyntaxTree` in `syntax/query.rs`).
@@ -398,6 +408,19 @@ tests/fixtures/          demo tree-sitter grammar + config used by syntax tests
     `CREATE_NO_WINDOW`, so no console window flashes up.
 
 ## Common changes
+
+**Keep the tutor current (every change).** The tutorial in
+`plugins/tutor/src/tutor.txt` must teach the editor as it is. Whenever you
+change, add or remove a binding, a mode, a command people use, or how one
+behaves (yours, or a change you notice the user made), update the lessons
+in the same change:
+- Write keys only as `{{command}}` or `{{mode:command}}`, never literally,
+  so rebinding never makes the tutor wrong.
+- `the_tutor_teaches_every_bound_command` fails when a command bound in
+  normal, insert or ast mode isn't taught: add a lesson, don't just make the
+  test pass.
+- Check the prose too: the test can't tell when a lesson describes
+  behaviour that has changed.
 
 **Adding or changing a host function:**
 1. Edit the interface's file in `wit/` (a new interface gets a new file, and

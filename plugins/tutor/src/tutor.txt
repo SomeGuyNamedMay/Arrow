@@ -1,0 +1,295 @@
+===============================================================================
+=      W e l c o m e   t o   t h e   A r r o w   T u t o r                    =
+===============================================================================
+
+     Arrow is a modal editor in the style of Kakoune: you select some text
+     first, then say what to do with it. This tutor teaches the keys by having
+     you use them, right here, on the lines marked --->.
+
+     This is a scratch copy: change anything you like, nothing is saved.
+     :tutor-reset brings back a fresh one.
+
+     Every key shown here is the one bound right now, looked up when the
+     tutor opened, so it's right even if your config.wasm changed it. A
+     command shown as :name has no key; run it from the command menu.
+
+     The keyboard is split by job: your RIGHT hand selects and moves, and
+     your LEFT hand changes mode.
+
+===============================================================================
+=  Lesson 1.1: MOVING THE CURSOR                                              =
+===============================================================================
+
+     {{move-left}} moves left, {{move-down}} down, {{move-up}} up and
+     {{move-right}} right. The arrow keys work too.
+
+     1. Move the cursor around this screen until you feel comfortable.
+
+     2. Hold {{move-down}} until it repeats, and move down to the next lesson.
+
+---> You can move down to this line and along it.
+
+===============================================================================
+=  Lesson 1.2: DELETING                                                       =
+===============================================================================
+
+     The cursor is also a selection, one character wide. {{delete-selection}}
+     deletes whatever is selected, so on a single character it deletes that
+     character.
+
+     1. Move onto each extra letter below and press {{delete-selection}}.
+
+---> The ccow jumpedd ovverr thhe mooon.
+
+     2. When the line is right, go on to Lesson 1.3.
+
+===============================================================================
+=  Lesson 1.3: INSERTING TEXT                                                 =
+===============================================================================
+
+     {{insert-before}} starts inserting before the selection, and
+     {{insert-after}} after it. Type, then press {{insert:normal-mode}} to go
+     back to normal mode.
+
+     In insert mode, {{insert:insert-newline}} starts a new line (keeping the
+     indentation), {{insert:insert-tab}} indents, {{insert:delete-char-before}}
+     and {{insert:delete-char-after}} delete, and
+     {{insert:goto-line-newline}} goes to the end of the line. In a file with a
+     language server, {{insert:lsp-complete}} completes the word you're typing.
+
+     1. Put the cursor where text is missing, press {{insert-before}} and type
+        it in. Press {{insert:normal-mode}} when you're done.
+
+---> There is text misng this .
+---> There is some text missing from this line.
+
+===============================================================================
+=  Lesson 1.4: APPENDING                                                      =
+===============================================================================
+
+     {{insert-at-line-end}} starts inserting at the end of the line, and
+     {{insert-at-line-start}} at its start.
+
+     1. On each ---> line, press {{insert-at-line-end}} and finish the
+        sentence.
+
+---> There is some text missing from th
+---> There is also some text miss
+
+===============================================================================
+=  Lesson 2.1: SELECTING WORDS                                                =
+===============================================================================
+
+     Select first, then act. {{select-next-word}} selects the next word (and
+     the space after it), {{select-word-end}} selects to the end of the word,
+     and {{select-previous-word}} selects the word before.
+
+     Holding Alt does the same with WORDS: anything between spaces, so
+     {{select-next-big-word}}, {{select-big-word-end}} and
+     {{select-previous-big-word}} treat foo.bar(baz) as one.
+
+     1. Select each word that doesn't belong and press {{delete-selection}}.
+
+---> There are a some words fun that don't belong paper in this sentence.
+
+===============================================================================
+=  Lesson 2.2: GROWING A SELECTION                                            =
+===============================================================================
+
+     Uppercase keys extend the selection instead of moving it:
+     {{extend-left}} {{extend-down}} {{extend-up}} {{extend-right}} for
+     characters, {{extend-next-word}} {{extend-word-end}}
+     {{extend-previous-word}} for words, and {{extend-next-big-word}}
+     {{extend-big-word-end}} {{extend-previous-big-word}} for WORDS.
+
+     1. Select the first "junk" with {{select-next-word}}, grow it over the
+        others with {{extend-next-word}}, and delete them in one go.
+
+---> This line has junk junk junk three extra words.
+
+===============================================================================
+=  Lesson 2.3: LINES, AND EVERYTHING                                          =
+===============================================================================
+
+     {{select-line}} selects the whole line, and pressing it again grows the
+     selection to the next line. {{select-all}} selects the whole buffer.
+
+     1. Delete the two lines that don't belong, together.
+
+---> 1) Roses are red,
+---> 2) Mud is fun,
+---> 3) Should be hard,
+---> 4) Violets are blue,
+
+     {{collapse-selection}} shrinks a selection back to its cursor, and
+     {{flip-selection}} swaps which end the cursor is on.
+
+===============================================================================
+=  Lesson 2.4: GOING PLACES                                                   =
+===============================================================================
+
+     These start with a prefix key; a box shows what can follow it.
+
+        {{goto-line-start}}   the start of the line    {{goto-line-end}}   its end
+        {{goto-first-non-blank}}   the first non-blank character
+        {{goto-buffer-start}}   the top of the buffer     {{goto-last-line}}   its last line
+        {{goto-buffer-end}}   the very end
+
+     With the extending prefix, the same places grow the selection:
+     {{extend-to-line-start}} {{extend-to-line-end}}
+     {{extend-to-first-non-blank}} {{extend-to-buffer-start}}
+     {{extend-to-last-line}} {{extend-to-buffer-end}}.
+
+     1. Go to the end of this tutor and back to here.
+
+===============================================================================
+=  Lesson 3.1: UNDO AND REDO                                                  =
+===============================================================================
+
+     {{undo}} undoes the last change, and {{redo}} redoes it. Everything typed
+     in one visit to insert mode undoes as one step.
+
+     1. Fix the line below, then undo it all, then redo it.
+
+---> Fiix the errors oon thhis line and reeplace them witth undo.
+
+===============================================================================
+=  Lesson 3.2: CHANGING                                                       =
+===============================================================================
+
+     {{change-selection}} deletes the selection and starts inserting in its
+     place.
+
+     1. Select each garbled word, press {{change-selection}} and type the
+        right one.
+
+---> This lubw has a few wptfd that mrrf changing.
+
+     {{replace-chars}} then a character replaces every selected character
+     with it.
+
+---> Replace the xxxxx in this line with stars.
+
+     {{uppercase}} makes the selection uppercase, {{lowercase}} lowercase,
+     and {{swap-case}} swaps them. {{indent}} indents the selected lines and
+     {{dedent}} takes it back.
+
+---> make this shout.
+
+===============================================================================
+=  Lesson 3.3: NEW LINES                                                      =
+===============================================================================
+
+     {{open-line-below}} opens a new line below and starts inserting there;
+     {{open-line-above}} opens one above.
+
+     1. Open a line below this one and type something.
+
+---> Open a line below me.
+
+===============================================================================
+=  Lesson 4.1: COPY AND PASTE                                                 =
+===============================================================================
+
+     {{yank}} copies the selection. {{paste-after}} pastes after the
+     selection and {{paste-before}} before it. {{replace-with-yank}} replaces
+     the selection with what was copied.
+
+     {{delete-selection}} also copies what it deletes, so delete-and-paste
+     moves text; {{delete-selection-no-yank}} deletes without copying.
+
+     1. Copy the first line and paste it after the second.
+
+---> This line gets copied.
+---> Paste it after me.
+
+===============================================================================
+=  Lesson 5.1: MANY CURSORS AT ONCE                                           =
+===============================================================================
+
+     Arrow edits at dots: cursors that are also selections, as many as you
+     like. Every command acts at every dot.
+
+     {{spawn-dot}} adds a dot on the line below the newest one, and
+     {{remove-oldest-dot}} removes the oldest.
+
+     1. Put the cursor on the first x below. Press {{spawn-dot}} twice, so
+        there's a dot on each x line.
+     2. Press {{insert-at-line-end}}, type ; and press {{insert:normal-mode}}:
+        all three lines change at once.
+
+---> let x = 1
+---> let x = 2
+---> let x = 3
+
+===============================================================================
+=  Lesson 6.1: THE SYNTAX TREE (AST MODE)                                     =
+===============================================================================
+
+     In a file whose language has a grammar, {{ast-mode}} enters ast mode,
+     selecting the syntax node under each dot. Then:
+
+        {{ast:ast-parent}}   out to the node around it      {{ast:ast-child}}   in to its first child
+        {{ast:ast-previous}}   the node before it            {{ast:ast-next}}   the node after it
+        {{ast:ast-extend-previous}} / {{ast:ast-extend-next}}   grow over the node before / after
+        {{ast:ast-first-sibling}} / {{ast:ast-last-sibling}}   the first / last node beside it
+        {{ast:ast-top-level}}   the top-level item it's in
+        {{ast:ast-select-children}}   a dot on every node inside it
+        {{ast:ast-select-siblings}}   a dot on every node beside it
+        {{ast:ast-inside}} then a letter   inside a text object (f function, t type, a argument, c comment)
+        {{ast:ast-around}} then a letter   all of a text object
+        {{ast:ast-next-object}} / {{ast:ast-previous-object}} then a letter   the next / previous one
+
+     {{ast:delete-selection}} {{ast:yank}} {{ast:change-selection}} {{ast:paste-after}} {{ast:replace-with-yank}} {{ast:undo}} {{ast:redo}} work as in normal mode.
+     {{ast:ast-done}} goes back to normal mode, keeping what's selected.
+
+     This tutor has no grammar, so try it in a source file.
+
+===============================================================================
+=  Lesson 7.1: COMMANDS AND HELP                                              =
+===============================================================================
+
+     {{command-menu}} opens the command menu: every command, with its key.
+     Type to filter, Enter to run. {{describe-bindings}} lists every key and
+     what it does, and {{keyboard}} opens a keyboard: press a key in it to see
+     what that key does in every mode.
+
+===============================================================================
+=  Lesson 7.2: FILES, BUFFERS AND SAVING                                      =
+===============================================================================
+
+     {{file-manager}} opens the file manager, {{buffers}} switches between
+     open files, and {{close-buffer}} closes the current one. {{write}} saves.
+     :new-file creates a file.
+
+     To leave this tutor, press {{buffers}} and pick another buffer.
+     (:discard-buffer closes it, throwing away your practice.)
+
+===============================================================================
+=  Lesson 7.3: THE REST OF THE EDITOR                                         =
+===============================================================================
+
+     {{panel-focus}} moves the keys between the editor and any panels.
+
+     {{terminal}} opens the terminal and types into it ({{terminal}} again,
+     inside it, comes back); {{terminal-toggle}} shows or hides it.
+
+     {{code-lens}} zooms out to the file's outline, and again zooms back in.
+
+     {{sort-lines}} sorts the selected lines.
+
+     Claude: {{claude}} opens the chat, {{claude-toggle}} shows or hides it.
+     Its changes wait in your files: {{claude-goto}} and
+     {{claude-previous-change}} go to the next and previous one,
+     {{claude-changes}} lists them. On one, {{claude-accept}} accepts and
+     {{claude-reject}} rejects; {{claude-accept-all}} and
+     {{claude-reject-all}} decide them all.
+
+     Git, the language server and more are in the command menu: :git-status,
+     :lsp-definition, :markdown-preview…
+
+===============================================================================
+
+     That's the tour. The README has everything else.
+
+===============================================================================

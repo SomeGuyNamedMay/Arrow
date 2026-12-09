@@ -492,6 +492,25 @@ impl host_decorations::Host for HostState {
         editor.decorations_mut().set(owner, &layer, decorations, lines, len);
     }
 
+    fn set_virtual_lines(&mut self, layer: String, lines: Vec<host_decorations::VirtualLines>) {
+        use crate::components::text_editor::{VirtualLine, VirtualLines};
+        let lines = lines
+            .into_iter()
+            .map(|v| VirtualLines {
+                at: v.at as usize,
+                lines: v
+                    .lines
+                    .into_iter()
+                    .map(|line| VirtualLine { text: line.text, role: line.role, strikethrough: line.strikethrough })
+                    .collect(),
+            })
+            .collect();
+        let owner = self.plugin;
+        let editor = self.core().editor.editor_mut();
+        let len = editor.len();
+        editor.decorations_mut().set_virtual(owner, &layer, lines, len);
+    }
+
     fn clear_layer(&mut self, layer: String) {
         let owner = self.plugin;
         self.core().editor.editor_mut().decorations_mut().clear(owner, &layer);

@@ -293,7 +293,7 @@ fn prefix_shows_hint_and_unknown_key_cancels() {
     let hint = app.core.key_hint.clone().unwrap();
     let mut keys: Vec<&str> = hint.entries.iter().map(|e| e.key.as_str()).collect();
     keys.sort_unstable();
-    assert_eq!(keys, ["I", "Y", "b", "f", "i", "k", "l", "n", "o", "t", "y"]);
+    assert_eq!(keys, ["I", "N", "O", "Y", "b", "f", "i", "k", "l", "n", "o", "t", "u", "y"]);
     assert!(hint.entries.iter().all(|e| !e.prefix), "no longer sequences under Space");
     type_keys(&mut app, "<esc>");
     assert!(app.core.key_hint.is_none());
@@ -1214,7 +1214,7 @@ fn the_claude_panel_is_driven_from_the_keyboard() {
     type_keys(&mut app, "y");
     assert_eq!(message(&app), "claude: nothing is waiting for you");
     type_keys(&mut app, "o");
-    assert_eq!(message(&app), "claude: no edit is waiting");
+    assert_eq!(message(&app), "claude: no changes are waiting");
     // Auto mode is the default, and t switches to asking first and back.
     let mode_line = |app: &App| {
         let text = panel_text(&only_panel(app).1);
@@ -1553,4 +1553,134 @@ fn pressing_a_key_in_the_keyboard_panel_shows_it_in_every_mode() {
     // Esc closes it.
     type_keys(&mut app, "<esc>");
     assert_eq!(app.core.panels.iter().count(), 0);
+}
+
+// ----- Claude's changes, inline -----
+
+#[test]
+fn claudes_changes_are_shown_and_decided_in_the_document() {
+    use crate::components::text_editor::VirtualLine;
+    use crate::plugins::ProcessEvent;
+    use crate::plugins::ui_types::Role;
+
+    let dir = test_dir("claude-inline");
+    let path = format!("{dir}/a.rs");
+    std::fs::write(&path, "fn a() {\n    old();\n}\n").unwrap();
+    let mut app = app("");
+    run(&mut app, "open-file", &path);
+    // No real Claude Code in a test, and changes wait (not auto mode).
+    run(&mut app, "claude-program", "no-such-claude");
+    run(&mut app, "claude-mode", "");
+    // Opening the panel starts the MCP bridge; Claude's requests arrive as
+    // its output, which the test plays here.
+    type_keys(&mut app, "<space>i<esc>");
+    let claude = (0..20).find(|&i| app.core.registry.plugin_name(i) == "claude").unwrap();
+    let bridge = (0..1000).find(|&id| app.core.processes.owner(id) == Some(claude)).expect("the bridge runs");
+    let say = |app: &mut App, line: String| {
+        let output = ProcessEvent::Output { id: bridge, stderr: false, data: format!("{line}\n").into_bytes() };
+        block_on(app.deliver(vec![External::Process(output)]));
+    };
+    say(&mut app, r#"{"port": 1, "config": "mcp.json"}"#.to_string());
+    // A JSON string (the host has no JSON crate of its own).
+    let quoted = |text: &str| format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n"));
+    let propose = |n: u32, old: &str, new: &str| {
+        format!(
+            r#"{{"jsonrpc": "2.0", "id": {n}, "method": "tools/call", "params": {{"name": "propose_edit", "arguments": {{"file": {}, "old_string": {}, "new_string": {}}}}}}}"#,
+            quoted(&path),
+            quoted(old),
+            quoted(new)
+        )
+    };
+    let look = |app: &App, line: usize| {
+        let editor = app.core.editor.editor();
+        editor.decorations().line_looks(editor.rope()).get(&line).cloned()
+    };
+
+    // The change is made in the file, its removed line drawn above it,
+    // struck through, and what to press after it.
+    say(&mut app, propose(1, "    old();\n", "    new();\n    more();\n"));
+    assert_eq!(text(&app), "fn a() {\n    new();\n    more();\n}\n");
+    let shown = look(&app, 1).expect("the change's line is decorated");
+    assert_eq!(shown.above, [VirtualLine { text: "    old();".into(), role: Role::Error, strikethrough: true }]);
+    assert!(shown.after.unwrap().text.contains("Space y accept"));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "fn a() {\n    old();\n}\n", "not saved yet");
+
+    // Off the change, Space y says where to go; Space o goes there.
+    type_keys(&mut app, "mk");
+    type_keys(&mut app, "<space>y");
+    assert!(message(&app).contains("put the cursor on one of Claude's changes"), "{}", message(&app));
+    type_keys(&mut app, "<space>o");
+    assert_eq!(selected(&app), "    new();\n    more();\n", "the change's new text, selected");
+    // On it, Space y accepts: saved, and drawn plainly again.
+    type_keys(&mut app, "<space>y");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "fn a() {\n    new();\n    more();\n}\n");
+    assert!(look(&app, 1).is_none_or(|look| look.above.is_empty() && look.after.is_none()));
+
+    // Two more; Space O lists them, and Space n on one puts its text back.
+    say(&mut app, propose(2, "fn a()", "fn b()"));
+    say(&mut app, propose(3, "    more();\n", ""));
+    type_keys(&mut app, "<space>O");
+    assert_eq!(menu_items(&app).len(), 2);
+    type_keys(&mut app, "<esc>mk<space>n");
+    assert!(text(&app).starts_with("fn a()"), "{}", text(&app));
+    // The deleted line is drawn above where it was; Space N rejects the rest.
+    let deleted = look(&app, 2).expect("drawn above the line after it");
+    assert_eq!(deleted.above[0].text, "    more();");
+    type_keys(&mut app, "<space>N");
+    assert_eq!(text(&app), "fn a() {\n    new();\n    more();\n}\n");
+    assert!((0..4).all(|line| look(&app, line).is_none_or(|look| look.above.is_empty())));
+}
+
+// ----- The tutor -----
+
+/// The tutor's lessons, with `{{command}}` where each key goes.
+const TUTOR: &str = include_str!("../../plugins/tutor/src/tutor.txt");
+
+#[test]
+fn the_tutor_teaches_the_keys_in_effect() {
+    let mut app = app("abc");
+    run(&mut app, "tutor", "");
+    assert_eq!(app.core.editor.editor().name(), "*tutor*");
+    let tutor = text(&app);
+    assert!(tutor.contains("W e l c o m e"), "{tutor}");
+    assert!(!tutor.contains("{{"), "every key is filled in");
+    // The key shown is the one bound: whatever selects the next word now.
+    let key = app.core.registry.bindings().find(|(mode, _, command)| *mode == "normal" && *command == "select-next-word").unwrap().1;
+    assert!(tutor.contains(&format!("{key} selects the next word")), "{tutor}");
+    assert!(tutor.contains("Space o and"), "Space-prefixed keys are written out: {tutor}");
+
+    // Rebound (as a config plugin might), a fresh copy follows: with no key
+    // left, it's shown as the command to run.
+    app.core.registry.bind_key("normal", &key, "move-left").unwrap();
+    run(&mut app, "tutor-reset", "");
+    assert!(text(&app).contains(":select-next-word selects the next word"), "{}", text(&app));
+}
+
+/// Keeps the tutor current: every command with a key in normal, insert or
+/// ast mode must be taught somewhere in it. A new binding without a lesson
+/// fails here; add one to plugins/tutor/src/tutor.txt.
+#[test]
+fn the_tutor_teaches_every_bound_command() {
+    let app = app("abc");
+    let taught = |command: &str| {
+        ["normal", "insert", "ast"].iter().any(|mode| {
+            let in_mode = if *mode == "normal" { format!("{{{{{command}}}}}") } else { format!("{{{{{mode}:{command}}}}}") };
+            TUTOR.contains(&in_mode)
+        }) || TUTOR.contains(&format!("{{{{{command}}}}}"))
+    };
+    let mut missing: Vec<String> = app
+        .core
+        .registry
+        .bindings()
+        .filter(|(mode, _, _)| ["normal", "insert", "ast"].contains(mode))
+        .filter(|(_, _, command)| !taught(command))
+        .map(|(mode, keys, command)| format!("{command} ({keys} in {mode} mode)"))
+        .collect();
+    missing.sort();
+    missing.dedup();
+    assert!(
+        missing.is_empty(),
+        "the tutor (plugins/tutor/src/tutor.txt) doesn't teach these bound commands; add them to a lesson:\n{}",
+        missing.join("\n")
+    );
 }
