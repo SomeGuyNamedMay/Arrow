@@ -505,12 +505,18 @@ const COMMANDS: &[Command] = &[
 /// Normal mode's keys. The keyboard is split by job (QWERTY, down the
 /// middle): everything that selects is on the right hand (h j k l, the
 /// arrows, u i o for words, ' " for lines and all, m for goto, ; , . for
-/// dots), and everything that changes mode is on the left (f a e s for
-/// insert, v for ast mode, Esc back). Editing keys sit where they fit.
+/// dots), and the left hand changes things, a row per kind:
+/// - the home row inserts (f a s, with Shift for the line's ends);
+/// - the row above deletes (e delete, r change, R replace with yank,
+///   t replace characters);
+/// - the row below switches to other modes (x the command menu, c the code
+///   lens, v ast mode), next to z / Z, undo and redo.
 const NORMAL_BINDINGS: &[(&str, &str)] = &[
     // The command menu is part of the app; the key that opens it is ours.
     (":", "command-menu"),
     ("<a-x>", "command-menu"),
+    // The row below home: other modes.
+    ("x", "command-menu"),
     ("?", "describe-bindings"),
     // ----- Right hand: selection -----
     // Dots: . adds one, , removes the oldest.
@@ -568,26 +574,32 @@ const NORMAL_BINDINGS: &[(&str, &str)] = &[
     ("Mk", "extend-to-buffer-start"),
     ("Mj", "extend-to-last-line"),
     ("Mn", "extend-to-buffer-end"),
-    // ----- Left hand: changing mode -----
-    // Insert: f before ("front"), a after; uppercase for the line's ends.
+    // ----- Left hand, home row: inserting -----
+    // f before ("front"), a after; uppercase for the line's ends. s
+    // "starts" a new line below, S above.
     ("f", "insert-before"),
     ("a", "insert-after"),
     ("F", "insert-at-line-start"),
     ("A", "insert-at-line-end"),
-    // e "enters" a new line below, E above.
-    ("e", "open-line-below"),
-    ("E", "open-line-above"),
-    ("s", "change-selection"),
-    // Syntax tree nodes are selected in ast mode.
+    ("s", "open-line-below"),
+    ("S", "open-line-above"),
+    // ----- Left hand, the row above: deleting -----
+    // e erases (E without copying it first), r rewrites (deletes, then
+    // inserts), R replaces with what was copied, t types over each
+    // character with the one typed next.
+    ("e", "delete-selection"),
+    ("E", "delete-selection-no-yank"),
+    ("r", "change-selection"),
+    ("R", "replace-with-yank"),
+    ("t", "replace-chars"),
+    // ----- Left hand, the row below: other modes -----
+    // Syntax tree nodes are selected in ast mode. (x, the command menu, is
+    // at the top; c, the code lens, is the lens plugin's.)
     ("v", "ast-mode"),
     // ----- Editing -----
-    ("d", "delete-selection"),
-    ("<a-d>", "delete-selection-no-yank"),
     ("y", "yank"),
     ("p", "paste-after"),
     ("P", "paste-before"),
-    ("R", "replace-with-yank"),
-    ("r", "replace-chars"),
     ("~", "uppercase"),
     ("`", "lowercase"),
     ("<a-`>", "swap-case"),
@@ -636,12 +648,12 @@ const AST_BINDINGS: &[(&str, &str)] = &[
     ("o", "ast-around"),
     ("]", "ast-next-object"),
     ("[", "ast-previous-object"),
-    // ----- Left hand: changing mode -----
+    // ----- Left hand: changing mode, and deleting (the row above home) -----
     ("<esc>", "ast-done"),
     ("v", "ast-done"),
-    ("s", "change-selection"),
+    ("r", "change-selection"),
+    ("e", "delete-selection"),
     // ----- Editing -----
-    ("d", "delete-selection"),
     ("y", "yank"),
     ("p", "paste-after"),
     ("R", "replace-with-yank"),

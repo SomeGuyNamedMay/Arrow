@@ -1,7 +1,7 @@
 //! Arrow's bundled themes, offered through the `themes` interface:
 //!
-//! - Rosé Pine ([`rose_pine`]): "rose-pine", "rose-pine-moon" and
-//!   "rose-pine-dawn", Arrow's default;
+//! - Rosé Pine ([`rose_pine`]): "rose-pine" (Arrow's default),
+//!   "rose-pine-moon" and "rose-pine-dawn";
 //! - Catppuccin ([`catppuccin`]): "catppuccin-latte", "catppuccin-frappe",
 //!   "catppuccin-macchiato" and "catppuccin-mocha".
 //!

@@ -260,14 +260,14 @@ tests/fixtures/          demo tree-sitter grammar + config used by syntax tests
     slots (`palette!` macro), read with `theme::palette()` when drawing.
     Drawing code must not hard-code colors; add a slot instead (and give it
     a color in each family in `plugins/themes`). The palette's defaults are
-    Rosé Pine Dawn, the default theme, shown while plugins load (as are the
-    syntax defaults in `syntax/config.rs`); a test checks the bundled Dawn
-    theme matches them.
+    Rosé Pine (the dark main variant), the default theme, shown while
+    plugins load (as are the syntax defaults in `syntax/config.rs`); a test
+    checks the bundled `rose-pine` theme matches them.
   - **Themes** come from plugins (`themes` interface, any plugin) and are
     kept on `Core::themes` (`src/plugins/themes.rs`) with their owner; only
     the owner replaces one, and a disabled plugin's go. The config plugin
     only chooses one by name (`config.use-theme`, default
-    `rose-pine-dawn`), which may be offered later; `Session::start_with`
+    `rose-pine`), which may be offered later; `Session::start_with`
     reports it if nothing offered it. A theme can have a `base`, resolved
     bottom-up over the defaults. `Themes::apply` runs after every plugin
     call: on a change it `theme::replace`s the palette and puts the capture

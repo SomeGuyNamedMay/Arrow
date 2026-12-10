@@ -48,8 +48,9 @@ that can follow and what they do; `+…` entries lead to more keys. It goes
 with the next key, and Esc cancels the sequence.
 
 The keyboard is split by job (QWERTY, down the middle): **everything that
-selects is on the right hand, and everything that changes mode is on the
-left.** Editing keys sit where they fit.
+selects is on the right hand, and the left hand changes things, a row per
+kind:** the home row inserts, the row above deletes, and the row below
+switches to other modes. Editing keys sit where they fit.
 
 | Keys | What they do |
 |---|---|
@@ -60,15 +61,22 @@ left.** Editing keys sit where they fit.
 | `mh` `ml` `mi` `mk` `mj` `mn` | go to line start, line end, first non-blank, buffer start, last line, buffer end (`M…` extends) |
 | `.`, `,` | add a dot on the line below the newest one, remove the oldest dot |
 | `;`, `Alt-;` | collapse each dot to its cursor, flip which end is the cursor |
-| **Left hand: changing mode** | |
+| **Left hand, home row: inserting** | |
 | `f` `a` `F` `A` | insert before, after, at line start, at line end |
-| `e` `E` | insert on a new line below, above |
-| `s` | change: delete the selection and insert |
+| `s` `S` | insert on a new line below, above |
+| **Left hand, the row above: deleting** | |
+| `e` `E` | delete (copying it first), delete without copying |
+| `r` | change: delete the selection and insert |
+| `R` | replace the selection with what was copied |
+| `t` | replace every selected character with the next one typed |
+| **Left hand, the row below: other modes** | |
+| `x` | the command menu (also `:` and `Alt-x`) |
+| `c` | the code lens (see [Code lens](#code-lens)) |
 | `v` | ast mode: select syntax tree nodes (see [Ast mode](#ast-mode)) |
 | `Esc` | back to normal mode |
 | **Editing** | |
-| `d` `y` `p` `P` `R` | delete, yank, paste after, paste before, replace with yank |
-| `r`, `~`, `` ` `` | replace characters, uppercase, lowercase |
+| `y` `p` `P` | yank, paste after, paste before |
+| `~`, `` ` `` | uppercase, lowercase |
 | `>` `<` | indent, dedent |
 | `z` `Z` | undo, redo |
 | `:` or `Alt-x` | command menu: type to filter, Enter to run |
@@ -95,7 +103,7 @@ left.** Editing keys sit where they fit.
 | `Ctrl-t` or `Space t` | open the terminal and type into it (in the terminal, `Ctrl-t` goes back to the editor) |
 | `Alt-t` | show or hide the terminal |
 | `Alt-s`, `:duplicate-line`, `:count-words` | sort lines, duplicate line, count words (from the text-tools plugin) |
-| `Space l`, `Ctrl-e` or `:code-lens` | code lens: zoom out to the file's outline, the rest shrunk to slivers; again to zoom back in (see [Code lens](#code-lens)) |
+| `c`, `Space l`, `Ctrl-e` or `:code-lens` | code lens: zoom out to the file's outline, the rest shrunk to slivers; again to zoom back in (see [Code lens](#code-lens)) |
 
 `Space` holds only the file manager, buffers, the terminal, Claude and the code lens. Every
 other plugin command is in the command menu (`:`), and the config plugin can
@@ -180,8 +188,8 @@ Any plugin can offer one with the `themes` interface; your config plugin
 chooses which is used with `config.use-theme`. The bundled themes plugin
 offers:
 
-- [Rosé Pine](https://rosepinetheme.com): `rose-pine`, `rose-pine-moon` and
-  `rose-pine-dawn` (light, and the default);
+- [Rosé Pine](https://rosepinetheme.com): `rose-pine` (dark, and the
+  default), `rose-pine-moon` and `rose-pine-dawn` (light);
 - [Catppuccin](https://catppuccin.com/palette): `catppuccin-latte`,
   `catppuccin-frappe`, `catppuccin-macchiato` and `catppuccin-mocha`.
 
@@ -204,7 +212,7 @@ config::use_theme("my-dawn")?;
 A theme plugin of your own goes in `plugins/` like any other; the config
 plugin can choose its theme by name even though it loads first.
 [`plugins/themes`](plugins/themes) is the one to copy. Anything a theme
-leaves out keeps Arrow's own default (Rosé Pine Dawn), and a theme nobody
+leaves out keeps Arrow's own default (Rosé Pine), and a theme nobody
 offers is reported in the status bar at startup.
 
 ### Syntax highlighting
@@ -407,7 +415,7 @@ captures named as in nvim-treesitter and Helix. The letters are `f`
 
 ### Code lens
 
-As in Lapce, `Space l` (or `Ctrl-e`, `:code-lens`) zooms out: the file's outline (its
+As in Lapce, `c` (or `Space l`, `Ctrl-e`, `:code-lens`) zooms out: the file's outline (its
 functions, types, impls…) stays at full size and every other line shrinks to
 a sliver, so the whole file's shape fits on the screen and you can see where
 the bulk of the code is. The cursor's line stays full size; move as usual,

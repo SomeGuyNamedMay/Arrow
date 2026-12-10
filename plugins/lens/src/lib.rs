@@ -4,7 +4,7 @@
 //! and you can see where the bulk of it is. Move around as usual, then turn
 //! it off to be back at full size wherever the cursor is.
 //!
-//! `Space l` (or `Ctrl-e`, or `:code-lens`) turns it on or off for the
+//! `c` (or `Space l`, `Ctrl-e`, `:code-lens`) turns it on or off for the
 //! current buffer. The
 //! cursor's line is always full size, so you can see what you're on.
 //!
@@ -66,7 +66,8 @@ impl Guest for Lens {
             "Zoom out to the file's outline, the rest shrunk to slivers (again to zoom back in)",
             false,
         );
-        for keys in ["<space>l", "<c-e>"] {
+        // c: the row below home, where the other modes are (the user's layout).
+        for keys in ["c", "<space>l", "<c-e>"] {
             if let Err(error) = reg::bind_key("normal", keys, "code-lens") {
                 ed::message(&format!("lens: {error}"));
             }
@@ -91,7 +92,7 @@ impl Guest for Lens {
             LENSED.with_borrow_mut(|lensed| lensed.insert(buffer, None));
             let from = draw_outline();
             draw_cursor_line(true);
-            ed::message(&format!("code lens: the outline {from}; Space l again to zoom back in"));
+            ed::message(&format!("code lens: the outline {from}; c again to zoom back in"));
         }
     }
 

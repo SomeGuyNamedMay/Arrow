@@ -116,7 +116,7 @@ fn the_syntax_tree_follows_edits_made_through_plugins() {
         "(source_file (binding name: (identifier) (number)) (binding name: (identifier) (number)))"
     );
 
-    type_keys(&mut app, "\"dflet c = \"done\";<esc>");
+    type_keys(&mut app, "\"eflet c = \"done\";<esc>");
     assert_eq!(text(&app), "let c = \"done\";\n");
     let tree = app.syntax.as_ref().unwrap().tree(app.core.buffer_id).unwrap().root_node().to_sexp();
     assert_eq!(tree, "(source_file (binding name: (identifier) (string)))");
@@ -200,7 +200,7 @@ fn word_motion_selects_word_and_trailing_space() {
 #[test]
 fn delete_word_and_undo() {
     let mut app = app("hello world");
-    type_keys(&mut app, "od");
+    type_keys(&mut app, "oe");
     assert_eq!(text(&app), "world\n");
     type_keys(&mut app, "z");
     assert_eq!(text(&app), "hello world\n");
@@ -211,7 +211,7 @@ fn delete_word_and_undo() {
 #[test]
 fn insert_session_types_and_undoes_as_one_step() {
     let mut app = app("hello world");
-    type_keys(&mut app, "ishi<esc>");
+    type_keys(&mut app, "irhi<esc>");
     assert_eq!(text(&app), "hi world\n");
     assert_eq!(app.core.editor.editor().mode(), "normal");
     type_keys(&mut app, "z");
@@ -221,7 +221,7 @@ fn insert_session_types_and_undoes_as_one_step() {
 #[test]
 fn insert_mode_newlines_keep_indent() {
     let mut app = app("    foo");
-    type_keys(&mut app, "ebar<ret>baz<esc>");
+    type_keys(&mut app, "sbar<ret>baz<esc>");
     assert_eq!(text(&app), "    foo\n    bar\n    baz\n");
 }
 
@@ -257,7 +257,7 @@ fn vertical_motion_remembers_column() {
 #[test]
 fn replace_chars_waits_for_a_character() {
     let mut app = app("abc");
-    type_keys(&mut app, "Lr");
+    type_keys(&mut app, "Lt");
     assert_eq!(message(&app), "replace-chars: type a character");
     type_keys(&mut app, "x");
     assert_eq!(text(&app), "xxc\n");
@@ -333,7 +333,7 @@ fn comma_removes_the_oldest_dot() {
     let mut app = app("abc\ndef\nghi");
     type_keys(&mut app, "..,");
     assert_eq!(dots(&app), [Selection::point(4), Selection::point(8)]);
-    type_keys(&mut app, "d");
+    type_keys(&mut app, "e");
     assert_eq!(text(&app), "abc\nef\nhi\n");
     type_keys(&mut app, ",,");
     assert_eq!(dots(&app).len(), 1);
@@ -359,8 +359,8 @@ fn dots_grow_into_selections() {
     );
     type_keys(&mut app, "~");
     assert_eq!(text(&app), "ONE two\nTHREE four\n");
-    // `s` changes the text of every dot.
-    type_keys(&mut app, "sX<esc>");
+    // `r` changes the text of every dot.
+    type_keys(&mut app, "rX<esc>");
     assert_eq!(text(&app), "Xtwo\nXfour\n");
 }
 
@@ -585,7 +585,7 @@ fn hundreds_of_dots_edit_merge_and_undo_together() {
 fn undo_on_a_large_buffer_restores_it_exactly() {
     let original: String = (0..20_000).map(|i| format!("{i:>8} some text on this line\n")).collect();
     let mut app = app(&original);
-    type_keys(&mut app, "mnfdone<esc>'d");
+    type_keys(&mut app, "mnfdone<esc>'e");
     assert_ne!(text(&app), original);
     // Motions don't make undo steps; the two edits are one each.
     type_keys(&mut app, "jjkkzz");
@@ -772,12 +772,12 @@ fn panels_take_the_keys_scroll_and_close() {
     // reach the editor.
     type_keys(&mut app, "<c-w>");
     assert_eq!(app.core.panels.focused_id(), Some(panel));
-    type_keys(&mut app, "jjdG");
+    type_keys(&mut app, "jjeG");
     assert_eq!(
         app.core.panels.take_scrolls(),
         [(panel, Scroll::Lines(1.0)), (panel, Scroll::Lines(1.0)), (panel, Scroll::Bottom)]
     );
-    assert_eq!(text(&app), text_before, "the d went nowhere");
+    assert_eq!(text(&app), text_before, "the e (delete) went nowhere");
 
     // Esc gives the keys back; then they edit again.
     type_keys(&mut app, "<esc>");
@@ -831,7 +831,7 @@ fn the_bundled_themes_are_rose_pine_and_catppuccin() {
             "rose-pine-moon",
         ]
     );
-    // Rosé Pine Dawn is the default, and sets every slot just as the host's
+    // Rosé Pine is the default, and sets every slot just as the host's
     // own defaults (shown while plugins load) do, syntax included.
     assert_eq!(app.core.themes.palette(), crate::theme::Palette::DEFAULT);
     assert_eq!(app.core.themes.problem(), None);
@@ -848,8 +848,8 @@ fn the_config_plugin_sets_everything() {
     assert!(app.core.config_plugin.is_some());
     assert!(message(&app).starts_with("text-tools loaded"), "no errors: {}", message(&app));
 
-    // Rosé Pine Dawn, and a theme of its own on offer.
-    assert_eq!(app.core.themes.palette().editor_background, iced::Color::from_rgb8(0xfa, 0xf4, 0xed));
+    // Rosé Pine (the dark main variant), and a theme of its own on offer.
+    assert_eq!(app.core.themes.palette().editor_background, iced::Color::from_rgb8(0x19, 0x17, 0x24));
     assert!(app.core.themes.names().any(|name| name == "my-dawn"));
     // Languages.
     let settings = &app.core.settings;
@@ -925,7 +925,7 @@ fn changes_are_marked_in_the_gutter_and_can_be_reset() {
     // LICENSE is committed and never edited by Arrow's work.
     run(&mut app, "open-file", "LICENSE");
     let original = text(&app);
-    type_keys(&mut app, "mkEa new first line<esc>");
+    type_keys(&mut app, "mkSa new first line<esc>");
     let signed = |app: &App| app.core.editor.editor().decorations().has_signs();
     assert!(deliver_until(&mut app, signed), "the added line gets a sign");
     let looks = app.core.editor.editor().decorations().line_looks(app.core.editor.editor().rope());
@@ -1124,7 +1124,7 @@ fn each_buffer_keeps_its_own_highlighting() {
     run(&mut app, "switch-buffer", &demo.to_string());
     assert!(app.core.editor.highlighter().is_some());
     // Edits after switching back still update the same buffer's tree.
-    type_keys(&mut app, "\"dflet z = 0;<esc>");
+    type_keys(&mut app, "\"eflet z = 0;<esc>");
     let tree = app.syntax.as_ref().unwrap().tree(demo).unwrap().root_node().to_sexp();
     assert_eq!(tree, "(source_file (binding name: (identifier) (number)))");
 }
@@ -1170,7 +1170,7 @@ fn markdown_buffers_are_previewed_inline() {
     assert!(lines.values().any(|look| look.code_background), "the code block is shaded");
 
     // Typing keeps them up to date: a new heading at the top.
-    type_keys(&mut app, "mkE## More<esc>");
+    type_keys(&mut app, "mkS## More<esc>");
     let editor = app.core.editor.editor();
     assert_eq!(editor.decorations().line_looks(editor.rope())[&0].scale, 1.4);
 
@@ -1188,7 +1188,7 @@ fn conceal_follows_each_languages_query() {
     assert_eq!(lets, 2, "{:?}", concealed(&app));
 
     // A new binding, made by typing: queried again from the new tree.
-    type_keys(&mut app, "mjelet arrow = 1;<esc>");
+    type_keys(&mut app, "mjslet arrow = 1;<esc>");
     let hidden = concealed(&app);
     assert!(hidden.contains(&("arrow".to_string(), "→".to_string())), "{hidden:?}");
     let editor = app.core.editor.editor();
@@ -1291,7 +1291,7 @@ fn rust_analyzer_works_through_the_lsp_plugin() {
 
     // A type error, typed (not saved): marked in the gutter, its message
     // after the line.
-    type_keys(&mut app, "e    let wrong: u32 = \"text\";<esc>");
+    type_keys(&mut app, "s    let wrong: u32 = \"text\";<esc>");
     let marked = |app: &App| {
         let editor = app.core.editor.editor();
         let looks = editor.decorations().line_looks(editor.rope());
@@ -1300,7 +1300,7 @@ fn rust_analyzer_works_through_the_lsp_plugin() {
     assert!(wait_long(&mut app, 120, marked), "no diagnostic: {}", message(&app));
 
     // Completion: the menu, filtered by what's typed; choosing inserts.
-    type_keys(&mut app, "e    std::env::var_o");
+    type_keys(&mut app, "s    std::env::var_o");
     run(&mut app, "lsp-complete", "");
     assert!(deliver_until(&mut app, |app| app.core.panels.menu().is_some()), "{}", message(&app));
     let offered: Vec<String> = menu_items(&app).iter().map(|i| i.label.clone()).collect();
@@ -1399,7 +1399,7 @@ fn code_lens_shrinks_all_but_the_outline_and_the_cursor_line() {
     type_keys(&mut app, "j");
     assert_eq!(scales(&app), [1.0, 1.0, 1.0, 0.15, 1.0]);
     // Edits keep it in step: a new indented line shrinks too.
-    type_keys(&mut app, "e    more<esc>");
+    type_keys(&mut app, "s    more<esc>");
     assert_eq!(scales(&app), [1.0, 0.15, 1.0, 1.0, 0.15, 1.0]);
     // Again to zoom back in.
     type_keys(&mut app, "<c-e>");

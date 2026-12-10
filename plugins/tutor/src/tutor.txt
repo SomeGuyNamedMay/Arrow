@@ -14,7 +14,9 @@
      command shown as :name has no key; run it from the command menu.
 
      The keyboard is split by job: your RIGHT hand selects and moves, and
-     your LEFT hand changes mode.
+     your LEFT hand changes things, a row per kind. Its home row inserts,
+     the row above it deletes, and the row below it switches to other modes
+     (the command menu, the code lens, ast mode).
 
 ===============================================================================
 =  Lesson 1.1: MOVING THE CURSOR                                              =

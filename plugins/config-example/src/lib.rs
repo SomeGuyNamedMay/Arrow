@@ -49,7 +49,7 @@ fn configure() -> Result<(), String> {
 }
 
 /// The theme to draw with. Any plugin can offer themes; the bundled ones are
-/// "rose-pine", "rose-pine-moon", "rose-pine-dawn" (the default),
+/// "rose-pine" (the default), "rose-pine-moon", "rose-pine-dawn",
 /// "catppuccin-latte", "catppuccin-frappe", "catppuccin-macchiato" and
 /// "catppuccin-mocha".
 fn theme() -> Result<(), String> {
@@ -72,8 +72,9 @@ fn theme() -> Result<(), String> {
         colors: pairs(&colors),
         syntax: pairs(&syntax),
     })?;
-    // Plain Dawn; `config::use_theme("my-dawn")` would use the one above.
-    config::use_theme("rose-pine-dawn")
+    // Plain Rosé Pine (the dark main variant); `config::use_theme("my-dawn")`
+    // would use the one above.
+    config::use_theme("rose-pine")
 }
 
 /// Languages to highlight. Each needs its grammar in `grammars/<name>.wasm`

@@ -26,13 +26,14 @@ Editing happens at dots: cursors that are also selections. . adds a dot on the
 line below the newest one, and , removes the oldest. Every command below acts at
 every dot.
 
-The keyboard is split by job: your right hand selects, your left changes mode.
+The keyboard is split by job: your right hand selects, your left changes things.
 Right: h j k l move, u i o select words (back, end, next), ' selects a line,
 \" selects all, m starts a goto (mh line start, mk top...). Uppercase (H J K L
 U I O) extends a dot instead of moving it.
-Left: f or a enters insert mode (F A at the line's ends, e E on a new line),
-s changes, v enters ast mode, and Esc returns to normal mode.
-d deletes, y yanks, p pastes, z undoes, Z redoes.
+Left, home row, inserts: f before, a after (F A at the line's ends), s S on a
+new line. The row above deletes: e deletes, r changes, t replaces characters.
+The row below switches modes: x the command menu, c the code lens, v ast mode.
+Esc returns to normal mode. y yanks, p pastes, z undoes, Z redoes.
 
 Press : or Alt-x for the command menu. Type to filter, arrows or Ctrl-n/p to
 choose, Tab to complete, Enter to run, Esc to close.

@@ -24,7 +24,7 @@ use crate::theme::Palette;
 
 /// The theme used when the config plugin doesn't choose one. The bundled
 /// themes plugin offers it.
-pub const DEFAULT_THEME: &str = "rose-pine-dawn";
+pub const DEFAULT_THEME: &str = "rose-pine";
 
 /// The longest chain of bases followed, which also stops cycles.
 const MAX_BASES: usize = 16;

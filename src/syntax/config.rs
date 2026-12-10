@@ -8,27 +8,27 @@ use std::path::{Path, PathBuf};
 use iced::Color;
 
 /// Colors for common capture names, used unless the config says otherwise:
-/// Rosé Pine Dawn, as the default theme colors them.
+/// Rosé Pine, as the default theme colors them.
 pub(super) const DEFAULT_THEME: &[(&str, Color)] = &[
-    ("attribute", Color::from_rgb8(144, 122, 169)), // iris
-    ("comment", Color::from_rgb8(152, 147, 165)), // muted
-    ("constant", Color::from_rgb8(234, 157, 52)), // gold
-    ("constant.builtin", Color::from_rgb8(215, 130, 126)), // rose
-    ("constructor", Color::from_rgb8(86, 148, 159)), // foam
-    ("escape", Color::from_rgb8(40, 105, 131)), // pine
-    ("function", Color::from_rgb8(215, 130, 126)), // rose
-    ("function.macro", Color::from_rgb8(144, 122, 169)), // iris
-    ("keyword", Color::from_rgb8(40, 105, 131)), // pine
-    ("label", Color::from_rgb8(86, 148, 159)), // foam
-    ("number", Color::from_rgb8(234, 157, 52)), // gold
-    ("operator", Color::from_rgb8(121, 117, 147)), // subtle
-    ("property", Color::from_rgb8(86, 148, 159)), // foam
-    ("punctuation", Color::from_rgb8(121, 117, 147)), // subtle
-    ("string", Color::from_rgb8(234, 157, 52)), // gold
-    ("type", Color::from_rgb8(86, 148, 159)), // foam
-    ("type.builtin", Color::from_rgb8(86, 148, 159)), // foam
-    ("variable.builtin", Color::from_rgb8(180, 99, 122)), // love
-    ("variable.parameter", Color::from_rgb8(144, 122, 169)), // iris
+    ("attribute", Color::from_rgb8(196, 167, 231)), // iris
+    ("comment", Color::from_rgb8(110, 106, 134)), // muted
+    ("constant", Color::from_rgb8(246, 193, 119)), // gold
+    ("constant.builtin", Color::from_rgb8(235, 188, 186)), // rose
+    ("constructor", Color::from_rgb8(156, 207, 216)), // foam
+    ("escape", Color::from_rgb8(49, 116, 143)), // pine
+    ("function", Color::from_rgb8(235, 188, 186)), // rose
+    ("function.macro", Color::from_rgb8(196, 167, 231)), // iris
+    ("keyword", Color::from_rgb8(49, 116, 143)), // pine
+    ("label", Color::from_rgb8(156, 207, 216)), // foam
+    ("number", Color::from_rgb8(246, 193, 119)), // gold
+    ("operator", Color::from_rgb8(144, 140, 170)), // subtle
+    ("property", Color::from_rgb8(156, 207, 216)), // foam
+    ("punctuation", Color::from_rgb8(144, 140, 170)), // subtle
+    ("string", Color::from_rgb8(246, 193, 119)), // gold
+    ("type", Color::from_rgb8(156, 207, 216)), // foam
+    ("type.builtin", Color::from_rgb8(156, 207, 216)), // foam
+    ("variable.builtin", Color::from_rgb8(235, 111, 146)), // love
+    ("variable.parameter", Color::from_rgb8(196, 167, 231)), // iris
 ];
 
 /// A language the config plugin added.

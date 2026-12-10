@@ -1,6 +1,6 @@
 //! The three Rosé Pine variants (<https://rosepinetheme.com/palette>):
-//! "rose-pine", "rose-pine-moon" and "rose-pine-dawn" (light, and Arrow's
-//! default).
+//! "rose-pine" (dark, and Arrow's default), "rose-pine-moon" and
+//! "rose-pine-dawn" (light).
 //!
 //! Each variant is the same 15 named colors. One table says which goes in
 //! each of Arrow's slots, and another which goes with each tree-sitter
