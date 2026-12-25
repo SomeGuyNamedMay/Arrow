@@ -16,7 +16,10 @@
      The keyboard is split by job: your RIGHT hand selects and moves, and
      your LEFT hand changes things, a row per kind. Its home row inserts,
      the row above it deletes, and the row below it switches to other modes
-     (the command menu, the code lens, ast mode).
+     (the code lens, ast mode). Everything that opens a menu or a panel is
+     behind one prefix key, the first key of {{command-menu}}: the command
+     menu, files, buffers, Claude, the syntax tree's icicle, the list of
+     bindings and the keyboard. Press that key alone to see them all.
 
 ===============================================================================
 =  Lesson 1.1: MOVING THE CURSOR                                              =
@@ -244,6 +247,14 @@
 
      {{ast:delete-selection}} {{ast:yank}} {{ast:change-selection}} {{ast:paste-after}} {{ast:replace-with-yank}} {{ast:undo}} {{ast:redo}} work as in normal mode.
      {{ast:ast-done}} goes back to normal mode, keeping what's selected.
+
+     {{syntax-tree}} opens the syntax tree's icicle beside the text: three
+     rows of bars, the node at the cursor on top, its children and their
+     children below, every one labelled. It opens with the keys:
+     {{icicle:icicle-parent}} goes up to the parent, {{icicle:icicle-child}} down to the first child,
+     {{icicle:icicle-previous}} and {{icicle:icicle-next}} to the nodes either side, each one selected in
+     the text as you go. Esc gives the keys back, and {{syntax-tree}} again
+     closes it.
 
      This tutor has no grammar, so try it in a source file.
 

@@ -3,7 +3,7 @@
 // The package is spread over the files in this folder, one per
 // interface; this one names the package (bump its version when a
 // change breaks existing plugins) and the world plugins implement.
-package arrow:plugin@0.19.0;
+package arrow:plugin@0.20.0;
 
 world plugin {
     import editor;

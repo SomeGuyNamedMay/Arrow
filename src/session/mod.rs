@@ -189,6 +189,11 @@ impl Session {
                 self.emit_changes(before);
                 continue;
             }
+            // Hovering goes to whoever subscribed, as other editor events do.
+            if let External::Hover(at) = event {
+                self.core.events.push_back(Event::EditorHover(at.map(|i| i as u32)));
+                continue;
+            }
             if let External::Timers = event {
                 for (owner, name) in self.core.timers.take_due(std::time::Instant::now()) {
                     let before = self.observe();
@@ -297,8 +302,11 @@ impl Session {
         self.core.key_hint = None;
         // A panel with the keys gets them: a menu, or a plugin's own panel.
         if let Some((panel, mode)) = self.core.panels.focused().map(|p| (p.id, p.spec.mode.clone())) {
-            self.panel_key(panel, mode, press).await;
-            return;
+            // The panel says whether the editor should have the key too
+            // (Escape, giving the keys back).
+            if !self.panel_key(panel, mode, press).await {
+                return;
+            }
         }
 
         // Messages and hints last until the next key.
@@ -322,33 +330,41 @@ impl Session {
     /// or tree menu then takes the key itself. Otherwise the panel's mode, if
     /// it has one, gets the key, and whatever that leaves unbound is the
     /// host's: scrolling, `q` to close, Esc back to the editor.
-    async fn panel_key(&mut self, panel: PanelId, mode: Option<String>, press: KeyPress) {
+    async fn panel_key(&mut self, panel: PanelId, mode: Option<String>, press: KeyPress) -> bool {
         let plain = !press.ctrl && !press.alt;
         if press.ctrl && !press.alt && press.key == EditorKey::Char('w') {
             self.pending_keys.clear();
             self.core.panels.cycle_focus();
-            return;
+            return false;
         }
         // A menu or tree menu handles its own keys. Choosing an entry runs
         // the command its plugin named, with the entry's value.
         match self.core.panels.menu_key(panel, press) {
-            MenuKey::Chosen(command, value) => return self.run_command(&command, Some(value)).await,
-            MenuKey::Handled => return,
+            MenuKey::Chosen(command, value) => {
+                self.run_command(&command, Some(value)).await;
+                return false;
+            }
+            MenuKey::Handled => return false,
             MenuKey::NotAMenu => {}
         }
         if let Some(mode) = mode {
             match self.keymap_command(press, &mode) {
-                Keymap::Run(command, arg) => return self.run_command(&command, arg).await,
-                Keymap::Pending => return,
+                Keymap::Run(command, arg) => {
+                    self.run_command(&command, arg).await;
+                    return false;
+                }
+                Keymap::Pending => return false,
                 Keymap::Unbound => {}
             }
         }
         /// Lines in a page, for PageUp and PageDown.
         const PAGE: f32 = 20.0;
         let scroll = match press.key {
+            // Back to the editor, which gets the Escape too: one press
+            // leaves the panel and the mode (insert, ast…) the editor is in.
             EditorKey::Escape => {
                 self.core.panels.unfocus();
-                return;
+                return true;
             }
             EditorKey::Char('q') if plain => {
                 let closed = UiEvent {
@@ -357,7 +373,7 @@ impl Session {
                     action: UiAction::Closed,
                 };
                 self.deliver(vec![External::Ui(closed)]).await;
-                return;
+                return false;
             }
             EditorKey::Char('j') | EditorKey::Down if plain => Scroll::Lines(1.0),
             EditorKey::Char('k') | EditorKey::Up if plain => Scroll::Lines(-1.0),
@@ -365,9 +381,10 @@ impl Session {
             EditorKey::PageUp => Scroll::Lines(-PAGE),
             EditorKey::Char('g') | EditorKey::Home if plain => Scroll::Top,
             EditorKey::Char('G') | EditorKey::End if plain => Scroll::Bottom,
-            _ => return,
+            _ => return false,
         };
         self.core.panels.scroll(panel, scroll);
+        false
     }
 
 
@@ -541,6 +558,7 @@ impl Session {
             Event::SelectionChanged(_) => EventKind::SelectionChanged,
             Event::ModeChanged(_) => EventKind::ModeChanged,
             Event::CommandExecuted(_) => EventKind::CommandExecuted,
+            Event::EditorHover(_) => EventKind::EditorHover,
             // These go only to their owner, by `deliver`, never here.
             Event::ProcessOutput(_) | Event::ProcessExited(_) | Event::Ui(_) | Event::Timer(_) => return,
         };

@@ -93,7 +93,12 @@ interface decorations {
     /// Replace the virtual lines of this plugin's layer `layer` in the
     /// current buffer, making the layer if there isn't one.
     set-virtual-lines: func(layer: string, lines: list<virtual-lines>);
-    /// Empty this plugin's layer in the current buffer, virtual lines
-    /// included.
+    /// Replace the nesting of this plugin's layer `layer`: ranges
+    /// (characters, end exclusive) drawn on a background that deepens with
+    /// each range a character is in, so ranges inside ranges show as boxes
+    /// inside boxes (theme slot `editor.nesting`).
+    set-nesting: func(layer: string, ranges: list<tuple<u32, u32>>);
+    /// Empty this plugin's layer in the current buffer, virtual lines and
+    /// nesting included.
     clear-layer: func(layer: string);
 }

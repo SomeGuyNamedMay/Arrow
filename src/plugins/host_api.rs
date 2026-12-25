@@ -463,6 +463,7 @@ impl host_decorations::Host for HostState {
                     underline: d.underline,
                     strikethrough: d.strikethrough,
                     code_background: d.code_background,
+                    nesting: 0,
                 },
                 conceal: d.conceal,
                 pad: d.pad,
@@ -511,6 +512,14 @@ impl host_decorations::Host for HostState {
         editor.decorations_mut().set_virtual(owner, &layer, lines, len);
     }
 
+    fn set_nesting(&mut self, layer: String, ranges: Vec<(u32, u32)>) {
+        let ranges = ranges.into_iter().map(|(start, end)| start as usize..end as usize).collect();
+        let owner = self.plugin;
+        let editor = self.core().editor.editor_mut();
+        let len = editor.len();
+        editor.decorations_mut().set_nesting(owner, &layer, ranges, len);
+    }
+
     fn clear_layer(&mut self, layer: String) {
         let owner = self.plugin;
         self.core().editor.editor_mut().decorations_mut().clear(owner, &layer);
@@ -537,7 +546,63 @@ impl host_syntax::Host for HostState {
             return Ok(Vec::new());
         };
         let rope = core.editor.editor().rope();
-        Ok(tree.node_children(rope, start as usize..end as usize).into_iter().map(wit_node).collect())
+        Ok(tree.node_children(rope, start as usize..end as usize, true).into_iter().map(wit_node).collect())
+    }
+
+    fn node_all_children(&mut self, start: u32, end: u32) -> Result<Vec<host_syntax::Node>, String> {
+        let core = self.core();
+        let Some(tree) = current_tree(&core.editor)? else {
+            return Ok(Vec::new());
+        };
+        let rope = core.editor.editor().rope();
+        Ok(tree.node_children(rope, start as usize..end as usize, false).into_iter().map(wit_node).collect())
+    }
+
+    fn subtree(&mut self, start: u32, end: u32, max_depth: u32, max_nodes: u32) -> Result<Vec<host_syntax::TreeNode>, String> {
+        let core = self.core();
+        let Some(tree) = current_tree(&core.editor)? else {
+            return Ok(Vec::new());
+        };
+        let rope = core.editor.editor().rope();
+        // A cap of our own too, so one call can't build an enormous answer.
+        let max_nodes = (max_nodes as usize).min(20_000);
+        Ok(tree
+            .subtree(rope, start as usize..end as usize, max_depth as usize, max_nodes)
+            .into_iter()
+            .map(|n| host_syntax::TreeNode { node: wit_node(n.node), depth: n.depth as u32, parent: n.parent.map(|p| p as u32) })
+            .collect())
+    }
+
+    fn errors(&mut self) -> Result<Vec<host_syntax::Node>, String> {
+        let core = self.core();
+        let Some(tree) = current_tree(&core.editor)? else {
+            return Ok(Vec::new());
+        };
+        Ok(tree.errors(core.editor.editor().rope()).into_iter().map(wit_node).collect())
+    }
+
+    fn changed_ranges(&mut self) -> Vec<(u32, u32)> {
+        let Some(tree) = self.core().editor.syntax_tree() else {
+            return Vec::new();
+        };
+        tree.changed.iter().map(|range| (range.start as u32, range.end as u32)).collect()
+    }
+
+    fn node_kinds(&mut self) -> Vec<String> {
+        self.core().editor.syntax_tree().map(|tree| tree.kinds_and_fields().0).unwrap_or_default()
+    }
+
+    fn field_names(&mut self) -> Vec<String> {
+        self.core().editor.syntax_tree().map(|tree| tree.kinds_and_fields().1).unwrap_or_default()
+    }
+
+    fn save_query(&mut self, name: String, text: String) -> Result<String, String> {
+        let core = self.core();
+        let Some(tree) = core.editor.syntax_tree() else {
+            return Err("this buffer has no language, so there's nowhere to save a query for it".to_string());
+        };
+        let path = core.queries.save(tree, &name, &text)?;
+        Ok(path.display().to_string())
     }
 
     fn captures(
@@ -581,7 +646,15 @@ fn current_tree(editor: &crate::components::text_editor::TextEditor) -> Result<O
 }
 
 fn wit_node(node: crate::syntax::NodeSpan) -> host_syntax::Node {
-    host_syntax::Node { start: node.start as u32, end: node.end as u32, kind: node.kind }
+    host_syntax::Node {
+        start: node.start as u32,
+        end: node.end as u32,
+        kind: node.kind,
+        field: node.field,
+        named: node.named,
+        error: node.error,
+        missing: node.missing,
+    }
 }
 
 impl host_themes::Host for HostState {

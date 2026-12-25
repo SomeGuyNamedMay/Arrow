@@ -131,11 +131,11 @@ fn core_plugin_provides_modes_commands_and_bindings() {
     assert_eq!(app.core.editor.editor().mode(), "normal");
     assert!(app.core.registry.fallback("insert").is_some());
     // The command menu comes from core too, through the generic menu.
-    type_keys(&mut app, ":");
+    type_keys(&mut app, "<space>c");
     assert!(app.core.panels.menu().is_some());
     let items = menu_items(&app);
     assert!(items.len() > 60, "{} commands", items.len());
-    assert_eq!(menu_item(&app, "command-menu").annotation, ":");
+    assert_eq!(menu_item(&app, "command-menu").annotation, "<space>c");
     assert_eq!(menu_item(&app, "quit").detail, "Close Arrow (app)");
     type_keys(&mut app, "<esc>");
     assert!(app.core.panels.menu().is_none());
@@ -144,7 +144,7 @@ fn core_plugin_provides_modes_commands_and_bindings() {
 #[test]
 fn describe_bindings_lists_and_explains_every_binding() {
     let mut app = app("abc");
-    type_keys(&mut app, "?");
+    type_keys(&mut app, "<space>?");
     assert!(app.core.panels.menu().is_some());
     let items = menu_items(&app);
     // Normal-mode bindings come first, then insert mode (then plugins' own
@@ -175,9 +175,9 @@ fn describe_bindings_lists_and_explains_every_binding() {
 #[test]
 fn command_menu_lists_recent_commands_first() {
     let mut app = app("abc");
-    type_keys(&mut app, ":select-line<ret>");
+    type_keys(&mut app, "<space>cselect-line<ret>");
     assert_eq!(selected(&app), "abc\n");
-    type_keys(&mut app, ":");
+    type_keys(&mut app, "<space>c");
     assert_eq!(menu_items(&app)[0].label, "select-line");
     // A takes-char command chosen from the menu still waits for its character.
     type_keys(&mut app, "<c-backspace>replace-chars<ret>");
@@ -287,13 +287,13 @@ fn prefix_shows_hint_and_unknown_key_cancels() {
     assert!(app.core.key_hint.is_none(), "gone with the next key");
     assert_eq!(text(&app), "abc\n");
 
-    // Space holds only the AI (Claude), the terminal, the file manager, the code lens and
-    // buffers; everything else is in the command menu.
+    // Space holds every menu and panel, Claude's changes, the terminal, the
+    // code lens and closing a buffer.
     type_keys(&mut app, "<space>");
     let hint = app.core.key_hint.clone().unwrap();
     let mut keys: Vec<&str> = hint.entries.iter().map(|e| e.key.as_str()).collect();
     keys.sort_unstable();
-    assert_eq!(keys, ["I", "N", "O", "Y", "b", "f", "i", "k", "l", "n", "o", "t", "u", "y"]);
+    assert_eq!(keys, ["?", "I", "K", "N", "O", "Y", "b", "c", "f", "i", "k", "l", "n", "o", "s", "t", "u", "y"]);
     assert!(hint.entries.iter().all(|e| !e.prefix), "no longer sequences under Space");
     type_keys(&mut app, "<esc>");
     assert!(app.core.key_hint.is_none());
@@ -383,7 +383,7 @@ fn dots_that_meet_merge() {
 #[test]
 fn plugin_command_runs_from_the_menu_and_undoes_in_one_step() {
     let mut app = app("b\na\nc");
-    type_keys(&mut app, "\":sort-lines<ret>");
+    type_keys(&mut app, "\"<space>csort-lines<ret>");
     assert!(app.core.panels.menu().is_none());
     assert_eq!(text(&app), "a\nb\nc\n");
     type_keys(&mut app, "z");
@@ -395,7 +395,7 @@ fn plugin_key_bindings() {
     let mut app = app("two\none");
     type_keys(&mut app, "\"<a-s>");
     assert_eq!(text(&app), "one\ntwo\n");
-    type_keys(&mut app, ":");
+    type_keys(&mut app, "<space>c");
     let sort = menu_item(&app, "sort-lines");
     assert_eq!(sort.annotation, "<a-s>");
     assert!(sort.detail.ends_with("(text-tools)"), "{}", sort.detail);
@@ -405,7 +405,7 @@ fn plugin_key_bindings() {
 fn other_plugins_edits_keep_dots_in_place_and_undo_separately() {
     let mut app = app("ab\ncd\nef");
     // Dots on "c" and "e"; then text-tools duplicates the primary dot's line.
-    type_keys(&mut app, "j.:duplicate-line<ret>");
+    type_keys(&mut app, "j.<space>cduplicate-line<ret>");
     assert_eq!(text(&app), "ab\ncd\nef\nef\n");
     // The older dot is still on "c".
     assert_eq!(dots(&app)[0], Selection::point(3));
@@ -464,7 +464,7 @@ fn file_manager_closes_with_escape_and_only_it_can_read_files() {
     assert!(app.core.panels.tree().is_none());
     // Plugins without file access can't open files: the command belongs to
     // the files plugin, which runs it in its own sandbox.
-    type_keys(&mut app, ":open-file<ret>");
+    type_keys(&mut app, "<space>copen-file<ret>");
     assert!(message(&app).contains("needs an argument"), "{}", message(&app));
 }
 
@@ -641,7 +641,7 @@ fn the_git_plugin_runs_git_and_opens_a_changed_file() {
     let _remove = RemoveOnDrop(marker);
 
     let mut app = app("");
-    type_keys(&mut app, ":git-status<ret>");
+    type_keys(&mut app, "<space>cgit-status<ret>");
     // The command returns at once; git's output arrives afterwards, as the
     // status panel's rows.
     assert!(
@@ -703,7 +703,7 @@ fn ui(app: &mut App, panel: u32, action: UiAction) {
 fn the_markdown_preview_renders_the_buffer_and_follows_edits() {
     let mut app = app("");
     run(&mut app, "open-file", EXAMPLE_MD);
-    type_keys(&mut app, ":markdown-preview<ret>");
+    type_keys(&mut app, "<space>cmarkdown-preview<ret>");
     let (panel, widgets) = only_panel(&app);
     let spec = &app.core.panels.get(panel).unwrap().spec;
     assert_eq!((spec.title.as_str(), spec.placement, spec.size), ("preview", Placement::Right, 45));
@@ -756,7 +756,7 @@ fn the_markdown_preview_renders_the_buffer_and_follows_edits() {
     assert!(panel_text(&widgets).contains("isn't a Markdown file"));
 
     // The same key closes it.
-    type_keys(&mut app, ":markdown-preview<ret>");
+    type_keys(&mut app, "<space>cmarkdown-preview<ret>");
     assert_eq!(app.core.panels.iter().count(), 0);
 }
 
@@ -764,7 +764,7 @@ fn the_markdown_preview_renders_the_buffer_and_follows_edits() {
 fn panels_take_the_keys_scroll_and_close() {
     let mut app = app("");
     run(&mut app, "open-file", EXAMPLE_MD);
-    type_keys(&mut app, ":markdown-preview<ret>");
+    type_keys(&mut app, "<space>cmarkdown-preview<ret>");
     let (panel, _) = only_panel(&app);
     let text_before = text(&app);
 
@@ -787,7 +787,7 @@ fn panels_take_the_keys_scroll_and_close() {
     // a new one rather than closing a panel that's gone.
     type_keys(&mut app, "<c-w>q");
     assert_eq!(app.core.panels.iter().count(), 0);
-    type_keys(&mut app, ":markdown-preview<ret>");
+    type_keys(&mut app, "<space>cmarkdown-preview<ret>");
     let (reopened, _) = only_panel(&app);
     assert_ne!(reopened, panel);
 
@@ -806,7 +806,7 @@ fn panels_take_the_keys_scroll_and_close() {
     // A `closed` event (what q sends) works the same way from anywhere.
     ui(&mut app, reopened, UiAction::Closed);
     assert_eq!(app.core.panels.iter().count(), 0);
-    type_keys(&mut app, ":markdown-preview<ret>");
+    type_keys(&mut app, "<space>cmarkdown-preview<ret>");
     assert_eq!(app.core.panels.iter().count(), 1);
 }
 
@@ -906,7 +906,7 @@ fn the_git_status_panel_is_a_list_driven_by_keys() {
     if !deliver_until(&mut app, |app| app.core.status.get("git.branch").is_some()) {
         return eprintln!("not a git repository here; skipping");
     }
-    type_keys(&mut app, ":git-status<ret>");
+    type_keys(&mut app, "<space>cgit-status<ret>");
     assert!(deliver_until(&mut app, |app| list_labels(app).iter().any(|l| l.starts_with("Head: "))), "{:?}", list_labels(&app));
     // Its keys: c opens the commit panel, with the cursor in the message box.
     type_keys(&mut app, "c");
@@ -932,7 +932,7 @@ fn changes_are_marked_in_the_gutter_and_can_be_reset() {
     assert_eq!(looks[&0].sign.as_ref().map(|s| s.text.as_str()), Some("+"));
 
     // git-reset-hunk puts it back as it's staged.
-    type_keys(&mut app, "mk:git-reset-hunk<ret>");
+    type_keys(&mut app, "mk<space>cgit-reset-hunk<ret>");
     assert_eq!(text(&app), original);
     assert!(deliver_until(&mut app, |app| !signed(app)), "and the sign goes");
 }
@@ -1132,7 +1132,7 @@ fn each_buffer_keeps_its_own_highlighting() {
 #[test]
 fn event_hooks_see_commands_and_changes() {
     let mut app = app("one");
-    type_keys(&mut app, ":duplicate-line<ret>:plugin-stats<ret>");
+    type_keys(&mut app, "<space>cduplicate-line<ret><space>cplugin-stats<ret>");
     let stats = message(&app);
     // Opening the menu (command-menu) and choosing from it (execute-command,
     // which then runs the chosen command) are commands too, twice here, and
@@ -1345,7 +1345,7 @@ fn new_file_asks_for_the_path_starting_in_the_current_folder() {
 
     // From the command menu it has no argument, so it asks in a box that
     // starts with the current file's folder.
-    type_keys(&mut app, ":new-file<ret>");
+    type_keys(&mut app, "<space>cnew-file<ret>");
     let (panel, value) = app
         .core
         .panels
@@ -1518,19 +1518,26 @@ fn ast_mode_has_every_tree_sitter_selection() {
 #[test]
 fn pressing_a_key_in_the_keyboard_panel_shows_it_in_every_mode() {
     let mut app = app("abc");
-    type_keys(&mut app, "<a-?>");
+    type_keys(&mut app, "<space>K");
     let panel = app.core.panels.iter().next().expect("the keyboard panel opens");
     assert!(panel.spec.title.starts_with("keyboard"), "{}", panel.spec.title);
     assert_eq!(panel.spec.placement, Placement::Bottom);
     let id = panel.id;
     assert_eq!(app.core.panels.focused_id(), Some(id), "with the keys");
     let shown = |app: &App| panel_text(&only_panel(app).1);
-    // The key's cell is a card while it's the one pressed.
+    // The pressed key is drawn in the accent color, the others not.
     let highlighted = |app: &App, key: &str| {
+        use crate::plugins::ui_types::{Role, ShapeKind};
         let widgets = only_panel(app).1;
-        let button = widgets.iter().find(|w| w.id == format!("key:{key}")).unwrap();
-        let cell = widgets.iter().find(|w| Some(&w.id) == button.parent.as_ref()).unwrap();
-        matches!(cell.kind, WidgetKind::Column(BoxStyle::Card))
+        let canvas = widgets.iter().find_map(|w| match &w.kind {
+            WidgetKind::Canvas(c) => Some(c.clone()),
+            _ => None,
+        });
+        let link = format!("key:{key}");
+        let key = canvas.expect("the keyboard is drawn").shapes.into_iter().find(|s| {
+            matches!(s.kind, ShapeKind::Rect(_)) && s.link.as_deref() == Some(&link)
+        });
+        key.expect("the key is drawn").role == Role::Accent
     };
 
     // Pressing k looks it up rather than acting: every mode, every layer.
@@ -1546,7 +1553,7 @@ fn pressing_a_key_in_the_keyboard_panel_shows_it_in_every_mode() {
     type_keys(&mut app, "q");
     assert!(highlighted(&app, "q"), "still open");
     // Keys that don't type a character are clicked.
-    let click = UiEvent { panel: id, widget: "key:ret".into(), action: UiAction::Clicked };
+    let click = UiEvent { panel: id, widget: "keyboard".into(), action: UiAction::LinkClicked("key:ret".into()) };
     block_on(app.deliver(vec![External::Ui(click)]));
     assert!(highlighted(&app, "ret"));
     assert!(shown(&app).contains("<ret> insert-newline"), "{}", shown(&app));
@@ -1683,4 +1690,126 @@ fn the_tutor_teaches_every_bound_command() {
         "the tutor (plugins/tutor/src/tutor.txt) doesn't teach these bound commands; add them to a lesson:\n{}",
         missing.join("\n")
     );
+}
+
+// ----- The syntax tree explorer -----
+
+/// A session on `text` as demo-language code, with the demo grammar copied
+/// into a test folder of its own (so a saved query lands there, not in the
+/// fixtures). Returns the folder too.
+fn demo_app(text: &str, folder: &str) -> (App, std::path::PathBuf) {
+    use crate::syntax::{LanguageConfig, Languages};
+    let dir = std::path::PathBuf::from(test_dir(folder));
+    std::fs::create_dir_all(dir.join("grammars")).unwrap();
+    std::fs::copy("tests/fixtures/syntax/grammars/demo.wasm", dir.join("grammars/demo.wasm")).unwrap();
+    let demo = LanguageConfig { name: "demo".into(), extensions: vec!["demo".into()], grammar: None, highlights: None };
+    let mut app = app(text);
+    app.syntax = Some(Syntax::new(Languages::new(dir.clone(), vec![demo], &[])).unwrap());
+    app.core.editor.editor_mut().set_name("example.demo".into());
+    app.update_syntax();
+    (app, dir)
+}
+
+/// The explorer panel's widgets.
+fn explorer(app: &App) -> Vec<crate::plugins::ui_types::Widget> {
+    only_panel(app).1
+}
+
+/// All the text the explorer shows, hover-text lines included.
+fn explorer_text(app: &App) -> String {
+    explorer(app)
+        .iter()
+        .filter_map(|w| match &w.kind {
+            WidgetKind::Text(block) | WidgetKind::HoverText(block) => Some(block.spans.iter().map(|s| s.text.as_str()).collect::<String>()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn the_syntax_tree_icicle_shows_only_nodes_and_moves_with_hjkl() {
+    use crate::plugins::ui_types::ShapeKind;
+    let (mut app, _) = demo_app("let a = 1;\n{ let b = 2; let c = 3; }\n", "explorer-icicle");
+    // On the second `let`: its binding is the cursor's node.
+    app.core.editor.editor_mut().set_selection(Selection::point(15));
+    type_keys(&mut app, "<space>s");
+    let canvas = |app: &App| {
+        explorer(app).into_iter().find_map(|w| match w.kind {
+            WidgetKind::Canvas(spec) if w.id == "icicle" => Some(spec),
+            _ => None,
+        })
+    };
+    let labels = |app: &App| {
+        canvas(app).expect("an icicle").shapes.iter().filter_map(|s| match &s.kind {
+            ShapeKind::Label(l) => Some(l.text.clone()),
+            _ => None,
+        }).collect::<Vec<_>>()
+    };
+    // Only the nodes: one canvas, and a panel with no header (no title).
+    assert_eq!(explorer(&app).len(), 1, "nothing but the icicle");
+    let panel = app.core.panels.iter().next().unwrap();
+    assert!(panel.spec.title.is_empty());
+    assert_eq!(app.core.panels.focused_id(), Some(panel.id), "it opens with the keys");
+    // Every node labelled, the cursor's on top; a leaf with its text.
+    assert_eq!(labels(&app), ["binding", "name: b", "2"]);
+    let icicle = canvas(&app).unwrap();
+    let fill = |link: &str| icicle.shapes.iter().find_map(|s| match &s.kind {
+        ShapeKind::Rect(r) if r.filled && s.link.as_deref() == Some(link) => Some((s.role, r.width)),
+        _ => None,
+    });
+    assert_ne!(fill("select:13-23").unwrap().0, fill("select:17-18").unwrap().0, "each row its own color");
+    assert!(fill("select:17-18").unwrap().1 >= 7 * 7, "wide enough for its label");
+
+    // h j k l move through the tree: k up, j down, h and l along.
+    type_keys(&mut app, "k");
+    assert_eq!(labels(&app), ["block", "binding", "binding", "name: b", "2", "name: c", "3"]);
+    type_keys(&mut app, "j");
+    assert_eq!(labels(&app), ["binding", "name: b", "2"]);
+    type_keys(&mut app, "l");
+    assert_eq!(labels(&app), ["binding", "name: c", "3"]);
+    type_keys(&mut app, "h");
+    assert_eq!(labels(&app), ["binding", "name: b", "2"]);
+    assert_eq!(selected(&app), "let b = 2;", "the editor's selection goes along");
+    // Clicking a bar goes to its node too.
+    let id = app.core.panels.iter().next().unwrap().id;
+    block_on(app.deliver(vec![External::Ui(UiEvent { panel: id, widget: "icicle".into(), action: UiAction::LinkClicked("select:17-18".into()) })]));
+    assert_eq!(labels(&app), ["name: b"]);
+    // Esc gives the keys back, still open; b closes it.
+    type_keys(&mut app, "<esc>");
+    assert_eq!(app.core.panels.focused_id(), None);
+    assert!(app.core.panels.iter().next().is_some());
+    type_keys(&mut app, "<space>s");
+    assert_eq!(app.core.panels.iter().count(), 0);
+
+    // A buffer with no grammar says so.
+    let mut plain = self::app("abc");
+    type_keys(&mut plain, "<space>s");
+    assert!(explorer_text(&plain).contains("no syntax tree"), "{}", explorer_text(&plain));
+}
+
+#[test]
+fn one_escape_leaves_a_clicked_panel_and_the_editors_mode() {
+    let (mut app, _) = demo_app("let a = 1;\n", "explorer-escape");
+    let mode = |app: &App| app.core.editor.editor().mode().to_string();
+    type_keys(&mut app, "<space>s<esc>");
+    let panel = only_panel(&app).0;
+    let click_panel = |app: &mut App| block_on(app.deliver(vec![External::Focus(Some(panel))]));
+
+    // In insert mode, click the explorer (it takes the keys), then Escape.
+    type_keys(&mut app, "f");
+    assert_eq!(mode(&app), "insert");
+    click_panel(&mut app);
+    assert_eq!(app.core.panels.focused_id(), Some(panel));
+    type_keys(&mut app, "<esc>");
+    assert_eq!(app.core.panels.focused_id(), None, "the keys are back with the editor");
+    assert_eq!(mode(&app), "normal", "and the same Escape left insert mode");
+
+    // Ast mode too.
+    type_keys(&mut app, "v");
+    assert_eq!(mode(&app), "ast");
+    click_panel(&mut app);
+    type_keys(&mut app, "<esc>");
+    assert_eq!(mode(&app), "normal");
+    assert!(app.core.panels.iter().next().is_some(), "the explorer stays open");
 }

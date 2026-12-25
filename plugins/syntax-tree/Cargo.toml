@@ -1,0 +1,12 @@
+[package]
+name = "syntax-tree"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "A live syntax tree explorer, following the cursor, with a tree-sitter query playground."
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = "0.63.0"

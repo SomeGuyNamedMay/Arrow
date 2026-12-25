@@ -181,6 +181,8 @@ pub enum UiAction {
     LinkClicked(String),
     InputChanged(String),
     Submitted(String),
+    /// The mouse came onto (true) or left (false) a `hover-text`.
+    Hovered(bool),
     Closed,
 }
 
@@ -194,6 +196,7 @@ impl UiEvent {
                 UiAction::LinkClicked(link) => types::UiAction::LinkClicked(link.clone()),
                 UiAction::InputChanged(text) => types::UiAction::InputChanged(text.clone()),
                 UiAction::Submitted(text) => types::UiAction::Submitted(text.clone()),
+                UiAction::Hovered(over) => types::UiAction::Hovered(*over),
                 UiAction::Closed => types::UiAction::Closed,
             },
         })

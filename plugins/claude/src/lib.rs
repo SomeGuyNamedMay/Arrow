@@ -222,17 +222,19 @@ impl Guest for Claude {
         // The panel's own keys leave Arrow's panel keys alone: j/k and the
         // arrows, PageUp/PageDown and g/G scroll, q closes, Esc goes back.
         let bindings = [
+            // Opening the chat and the list of changes: under Space, with the
+            // other menus.
             ("normal", "<space>i", "claude"),
             ("normal", "<space>I", "claude-toggle"),
+            ("normal", "<space>O", "claude-changes"),
             ("normal", "<space>y", "claude-accept"),
             ("normal", "<space>n", "claude-reject"),
             ("normal", "<space>Y", "claude-accept-all"),
             ("normal", "<space>N", "claude-reject-all"),
             // Going to changes is selecting, so on the right hand: o next,
-            // u previous (as for words), O the list.
+            // u previous (as for words).
             ("normal", "<space>o", "claude-goto"),
             ("normal", "<space>u", "claude-previous-change"),
-            ("normal", "<space>O", "claude-changes"),
             // Typing is a change of mode, so on the left hand, as in the editor.
             (PANEL_MODE, "f", "claude"),
             (PANEL_MODE, "a", "claude"),

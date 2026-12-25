@@ -20,7 +20,7 @@ use iced::font::{Style as FontStyle, Weight};
 use iced::widget::text::{Span, Wrapping};
 use iced::keyboard;
 use iced::widget::{
-    Column, Id, Row, button, column, container, rich_text, row, rule, scrollable, space, span,
+    Column, Id, Row, button, column, container, mouse_area, rich_text, row, rule, scrollable, space, span,
     text, text_editor, text_input,
 };
 use iced::{Border, Color, Element, Fill, Font, Length};
@@ -78,10 +78,10 @@ pub fn sync_areas(areas: &mut Areas, panels: &Panels) {
             };
             let key = (panel.id, widget.id.clone());
             if areas.get(&key).is_none_or(|area| area.value != spec.value) {
-                let area = Area {
-                    value: spec.value.clone(),
-                    content: text_editor::Content::with_text(&spec.value),
-                };
+                let mut content = text_editor::Content::with_text(&spec.value);
+                // Carry on typing after what the plugin put there.
+                content.perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
+                let area = Area { value: spec.value.clone(), content };
                 areas.insert(key.clone(), area);
             }
             seen.insert(key);
@@ -160,10 +160,12 @@ pub fn view<'a>(
             text_color: Some(theme::palette().panel_text),
             ..Default::default()
         });
+    // A panel with no title has no header: just its content.
+    let inside: Element<'a, PanelMessage> = if panel.spec.title.is_empty() { body.into() } else { column![header, body].into() };
     // A focused panel is outlined, so it's clear where the keys go. The gap
     // for the outline is always there (the panel's own color when it isn't
     // focused), so focusing doesn't shift anything.
-    container(column![header, body])
+    container(inside)
         .padding(2)
         .width(Fill)
         .height(Fill)
@@ -303,7 +305,10 @@ impl<'a> WidgetTree<'a> {
                 /// Pixels per line of a text area, its padding included.
                 const LINE: f32 = 20.0;
                 let submit = PanelMessage::Submit(panel, id.clone());
-                text_editor(&area.content)
+                // Whether the panel has keys of its own, for Escape below.
+                let has_keys = self.panel.spec.mode.is_some();
+                let query = spec.syntax.as_deref() == Some("query");
+                let editor = text_editor(&area.content)
                     .id(input_id(panel, &id))
                     .placeholder(spec.placeholder.as_str())
                     .size(14)
@@ -331,20 +336,55 @@ impl<'a> WidgetTree<'a> {
                         let escape = matches!(press.key, keyboard::Key::Named(keyboard::key::Named::Escape));
                         if enter && press.modifiers.control() {
                             Some(text_editor::Binding::Custom(submit.clone()))
-                        } else if escape {
-                            // Leave the box but keep the panel's keys. iced
-                            // passes a plain Unfocus's Escape on, which the
-                            // panel would take as "back to the editor"; inside
-                            // a sequence, the key is used up here.
+                        } else if escape && has_keys {
+                            // Leave the box but keep the panel's keys (Claude's
+                            // y/n, say). iced passes a plain Unfocus's Escape
+                            // on, which the panel would take as "back to the
+                            // editor"; inside a sequence, it's used up here.
                             Some(text_editor::Binding::Sequence(vec![text_editor::Binding::Unfocus]))
+                        } else if escape {
+                            // A panel with no keys of its own: the Escape goes
+                            // on, back to the editor and out of its mode, in
+                            // one press.
+                            Some(text_editor::Binding::Unfocus)
                         } else {
                             text_editor::Binding::from_key_press(press)
                         }
-                    })
-                    .into()
+                    });
+                // A query is colored by its parts (`syntax: "query"`).
+                if query {
+                    editor
+                        .highlight_with::<super::query_highlight::QueryHighlighter>((), super::query_highlight::format)
+                        .into()
+                } else {
+                    editor.into()
+                }
             }
             WidgetKind::Divider => rule::horizontal(1).into(),
             WidgetKind::Spacer => space::vertical().height(8).into(),
+            // Text that says when the mouse comes and goes.
+            WidgetKind::HoverText(block) => {
+                let id = widget.id.clone();
+                let panel = self.panel.id;
+                let text = rich_text(block.spans.iter().map(styled).collect::<Vec<_>>())
+                    .size(size(block.size))
+                    .wrapping(Wrapping::WordOrGlyph)
+                    .width(if in_row { Length::Shrink } else { Fill })
+                    .on_link_click(move |link: String| {
+                        PanelMessage::Ui(UiEvent { panel, widget: id.clone(), action: UiAction::LinkClicked(link) })
+                    });
+                mouse_area(text)
+                    .on_enter(event(UiAction::Hovered(true)))
+                    .on_exit(event(UiAction::Hovered(false)))
+                    .into()
+            }
+            WidgetKind::Canvas(spec) => {
+                let program = super::panel_canvas::Shapes { spec, panel: self.panel.id, widget: widget.id.clone() };
+                // A zoomable drawing takes the width it's given; a fixed one keeps
+                // its own, so other widgets fit beside it in a row.
+                let width = if spec.zoomable { Fill } else { iced::Length::Fixed(spec.width.clamp(20, 4000) as f32) };
+                iced::widget::canvas(program).width(width).height(spec.height.clamp(20, 4000) as f32).into()
+            }
         }
     }
 }
@@ -393,7 +433,7 @@ pub(crate) fn styled(span_spec: &StyledSpan) -> Span<'static, String, Font> {
     };
     let mut styled = span(span_spec.text.clone())
         .font(font)
-        .color(color(span_spec.role))
+        .color(role_color(span_spec.role))
         .strikethrough(span_spec.strikethrough);
     if span_spec.role == Role::Code {
         styled = styled.background(theme::palette().panel_code_background);
@@ -404,7 +444,8 @@ pub(crate) fn styled(span_spec: &StyledSpan) -> Span<'static, String, Font> {
     styled
 }
 
-fn color(role: Role) -> Color {
+/// A role's color in panels (and the canvas, and query highlighting).
+pub(crate) fn role_color(role: Role) -> Color {
     match role {
         Role::Normal => theme::palette().panel_text,
         Role::Muted => theme::palette().panel_muted,
@@ -418,7 +459,7 @@ fn color(role: Role) -> Color {
     }
 }
 
-fn size(size: TextSize) -> f32 {
+pub(crate) fn size(size: TextSize) -> f32 {
     match size {
         TextSize::Small => 12.0,
         TextSize::Normal => 14.0,

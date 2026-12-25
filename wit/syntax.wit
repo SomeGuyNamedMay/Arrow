@@ -38,7 +38,7 @@ interface syntax {
     /// an event (`buffer-changed`, say) rather than straight after an edit.
     captures: func(query: query, start: u32, end: u32) -> result<list<capture>, string>;
 
-    /// A named node of the tree (one the grammar gives a name, so not
+    /// A node of the tree. Most functions give only named ones (not
     /// punctuation like `(` or `;`).
     record node {
         /// Characters `start..end`, end exclusive.
@@ -46,6 +46,23 @@ interface syntax {
         end: u32,
         /// The grammar's name for it: `function_item`, `identifier`…
         kind: string,
+        /// The field its parent holds it in (`name`, `body`), if any.
+        field: option<string>,
+        /// Named by the grammar, rather than punctuation or a keyword.
+        named: bool,
+        /// Text the grammar couldn't parse (an `ERROR` node).
+        error: bool,
+        /// Something the grammar expected and inserted to recover (`MISSING`).
+        missing: bool,
+    }
+
+    /// A node of a subtree, with where it hangs.
+    record tree-node {
+        node: node,
+        /// 0 for the subtree's top.
+        depth: u32,
+        /// Its parent's index in the list; none for the top.
+        parent: option<u32>,
     }
 
     /// The smallest named node that covers characters `start..end` (end
@@ -59,4 +76,29 @@ interface syntax {
     /// in order. Asking a few nodes at a time like this, rather than walking
     /// the tree across the boundary, keeps it cheap.
     node-children: func(start: u32, end: u32) -> result<list<node>, string>;
+
+    /// Like `node-children`, punctuation and keywords included.
+    node-all-children: func(start: u32, end: u32) -> result<list<node>, string>;
+
+    /// The named nodes under the smallest one covering `start..end`, it
+    /// included, top-down and in order, at most `max-depth` levels below it
+    /// and `max-nodes` in all: a whole subtree in one call, for drawing it.
+    subtree: func(start: u32, end: u32, max-depth: u32, max-nodes: u32) -> result<list<tree-node>, string>;
+
+    /// Every `ERROR` and `MISSING` node in the buffer (at most 1000).
+    errors: func() -> result<list<node>, string>;
+
+    /// The ranges (characters, end exclusive) whose nodes changed in the
+    /// last reparse: what the last edit changed in the tree.
+    changed-ranges: func() -> list<tuple<u32, u32>>;
+
+    /// The grammar's named node kinds, and its field names: what a query on
+    /// the current buffer's language can use.
+    node-kinds: func() -> list<string>;
+    field-names: func() -> list<string>;
+
+    /// Save `text` as the query file `<config>/queries/<language>/<name>.scm`
+    /// for the current buffer's language (a name, not a path). Returns
+    /// where it went.
+    save-query: func(name: string, text: string) -> result<string, string>;
 }

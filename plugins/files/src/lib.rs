@@ -1,13 +1,13 @@
 //! A file manager inspired by ranger, built on the host's tree menu, and a list
 //! of the open buffers to switch between.
 //!
-//! `<space>f` (or `:file-manager`) opens the directory Arrow was started in. The
+//! `Space f` (or `:file-manager`) opens the directory Arrow was started in. The
 //! tree is loaded lazily: the host asks for a directory's contents the first time
 //! it is highlighted or entered. Its first entry, "open buffers", lists the
 //! buffers that are open. Choosing a file opens it in a buffer of its own, or
 //! switches to its buffer if it is open already, unsaved edits and all.
 //!
-//! `<space>b` (or `:buffers`) shows just the open buffers, and `<space>k` (or
+//! `Space b` (or `:buffers`) shows just the open buffers, and `<space>k` (or
 //! `:close-buffer`) closes the current one, unless it has unsaved changes:
 //! `:write` it first (the host's command, `<c-s>`), or `:discard-buffer`.
 //!
@@ -91,6 +91,7 @@ impl Guest for Files {
             false,
         );
         let bindings = [
+            // Menus are under Space.
             ("<space>f", "file-manager"),
             ("<space>b", "buffers"),
             ("<space>k", "close-buffer"),

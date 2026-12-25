@@ -509,15 +509,18 @@ const COMMANDS: &[Command] = &[
 /// - the home row inserts (f a s, with Shift for the line's ends);
 /// - the row above deletes (e delete, r change, R replace with yank,
 ///   t replace characters);
-/// - the row below switches to other modes (x the command menu, c the code
-///   lens, v ast mode), next to z / Z, undo and redo.
+/// - the row below switches to other modes (c the code lens, v ast mode),
+///   next to z / Z, undo and redo.
+///
+/// Everything that opens a menu or panel is under Space: Space c the command
+/// menu, Space ? the list of bindings here; the other plugins add Space f
+/// files, Space b buffers, Space i / I Claude, Space O Claude's changes,
+/// Space s the syntax tree and Space K the keyboard.
 const NORMAL_BINDINGS: &[(&str, &str)] = &[
+    // ----- Space: menus -----
     // The command menu is part of the app; the key that opens it is ours.
-    (":", "command-menu"),
-    ("<a-x>", "command-menu"),
-    // The row below home: other modes.
-    ("x", "command-menu"),
-    ("?", "describe-bindings"),
+    ("<space>c", "command-menu"),
+    ("<space>?", "describe-bindings"),
     // ----- Right hand: selection -----
     // Dots: . adds one, , removes the oldest.
     (".", "spawn-dot"),
@@ -593,8 +596,8 @@ const NORMAL_BINDINGS: &[(&str, &str)] = &[
     ("R", "replace-with-yank"),
     ("t", "replace-chars"),
     // ----- Left hand, the row below: other modes -----
-    // Syntax tree nodes are selected in ast mode. (x, the command menu, is
-    // at the top; c, the code lens, is the lens plugin's.)
+    // Syntax tree nodes are selected in ast mode. (c, the code lens, is the
+    // lens plugin's.)
     ("v", "ast-mode"),
     // ----- Editing -----
     ("y", "yank"),
@@ -659,7 +662,7 @@ const AST_BINDINGS: &[(&str, &str)] = &[
     ("R", "replace-with-yank"),
     ("z", "undo"),
     ("Z", "redo"),
-    (":", "command-menu"),
+    ("<space>c", "command-menu"),
 ];
 
 const INSERT_BINDINGS: &[(&str, &str)] = &[

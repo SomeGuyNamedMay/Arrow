@@ -29,6 +29,9 @@ pub struct Look {
     pub underline: bool,
     pub strikethrough: bool,
     pub code_background: bool,
+    /// How many nesting ranges it's in (see [`Decorations::set_nesting`]):
+    /// the deeper, the stronger its background.
+    pub nesting: u8,
 }
 
 impl Look {
@@ -41,6 +44,7 @@ impl Look {
             underline: self.underline || other.underline,
             strikethrough: self.strikethrough || other.strikethrough,
             code_background: self.code_background || other.code_background,
+            nesting: self.nesting.saturating_add(other.nesting),
         }
     }
 }
@@ -141,6 +145,9 @@ struct Layer {
     decorations: Vec<Decoration>,
     lines: Vec<LineStyle>,
     virtual_lines: Vec<VirtualLines>,
+    /// Ranges drawn as nested boxes: a background that deepens with each
+    /// range a character is in.
+    nesting: Vec<std::ops::Range<usize>>,
 }
 
 /// A buffer's decorations, by layer, in the order layers were first set.
@@ -175,6 +182,7 @@ impl Decorations {
                 decorations,
                 lines,
                 virtual_lines: Vec::new(),
+                nesting: Vec::new(),
             }),
         }
     }
@@ -192,8 +200,38 @@ impl Decorations {
                 decorations: Vec::new(),
                 lines: Vec::new(),
                 virtual_lines,
+                nesting: Vec::new(),
             }),
         }
+    }
+
+    /// Replace the nesting ranges of layer `name` of plugin `owner`, making
+    /// the layer if there isn't one. Empty ranges, or ones past `len`, are
+    /// dropped.
+    pub fn set_nesting(&mut self, owner: usize, name: &str, mut ranges: Vec<std::ops::Range<usize>>, len: usize) {
+        ranges.retain(|r| r.start < r.end && r.end <= len);
+        let layers = Arc::make_mut(&mut self.layers);
+        match layers.iter_mut().find(|l| l.owner == owner && l.name == name) {
+            Some(layer) => layer.nesting = ranges,
+            None => layers.push(Layer {
+                owner,
+                name: name.to_string(),
+                decorations: Vec::new(),
+                lines: Vec::new(),
+                virtual_lines: Vec::new(),
+                nesting: ranges,
+            }),
+        }
+    }
+
+    /// Every nesting range touching characters `start..end`.
+    pub fn nesting_touching(&self, start: usize, end: usize) -> Vec<std::ops::Range<usize>> {
+        self.layers
+            .iter()
+            .flat_map(|layer| &layer.nesting)
+            .filter(|r| r.start < end && r.end > start)
+            .cloned()
+            .collect()
     }
 
     pub fn clear(&mut self, owner: usize, name: &str) {
@@ -241,6 +279,17 @@ impl Decorations {
                     true
                 } else if line.at >= end {
                     line.at = moved(line.at);
+                    true
+                } else {
+                    false
+                }
+            });
+            // Nesting ranges follow the decorations' rule.
+            layer.nesting.retain_mut(|r| {
+                if r.end <= start {
+                    true
+                } else if r.start >= end {
+                    *r = moved(r.start)..moved(r.end);
                     true
                 } else {
                     false

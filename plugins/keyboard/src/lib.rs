@@ -1,9 +1,10 @@
-//! The keyboard: a compact keyboard in a panel at the bottom. Press a key
-//! in it (or click one) and it's highlighted, and every operation it has in
-//! every mode is listed under the keyboard: plain, with Shift, Alt and Ctrl,
-//! and in longer sequences.
+//! The keyboard: a small keyboard drawn in a panel at the bottom. Press a
+//! key in it (or click one) and that key changes color, and every operation
+//! it has in every mode is listed under the keyboard: plain, with Shift, Alt
+//! and Ctrl, and in longer sequences. Keys with something bound in some mode
+//! are shaded apart from the ones that are free.
 //!
-//! `:keyboard` (`Alt-?`) opens it with the keys; Esc closes it. While it's
+//! `:keyboard` (`Space K`) opens it with the keys; Esc closes it. While it's
 //! open, every typed key is looked up rather than acted on (the panel's
 //! keymap sends typed characters to `keyboard-key`, a fallback like insert
 //! mode's). Keys that don't type a character (Enter, Tab, the arrows…) are
@@ -23,8 +24,8 @@ use arrow::plugin::editor as ed;
 use arrow::plugin::panels;
 use arrow::plugin::registry as reg;
 use arrow::plugin::types::{
-    BindingInfo, BoxStyle, PanelContent, PanelSpec, Placement, Role, StyledSpan, TextBlock, TextSize, UiAction,
-    Widget, WidgetKind,
+    BindingInfo, BoxStyle, CanvasSpec, LabelShape, PanelContent, PanelSpec, Placement, RectShape, Role, Shape, ShapeKind,
+    StyledSpan, TextBlock, TextSize, UiAction, Widget, WidgetKind,
 };
 
 /// The panel's keymap, while it has the keys.
@@ -52,6 +53,8 @@ const SHIFTED: &[(char, char)] = &[
 
 /// Widget ids of the keys' buttons start with this; the rest is the key.
 const KEY_ID: &str = "key:";
+/// The column beside the keyboard saying what the selected key does.
+const DETAILS: &str = "details";
 
 #[derive(Default)]
 struct State {
@@ -72,7 +75,7 @@ impl Guest for Keyboard {
         reg::register_command("keyboard-key", "Show what a key does in every mode (the keyboard panel's typed keys)", false);
         // Typed characters go to `keyboard-key`, so pressing a key looks it up.
         reg::define_mode(PANEL_MODE, Some("keyboard-key"));
-        for (mode, keys, command) in [("normal", "<a-?>", "keyboard"), (PANEL_MODE, "<esc>", "keyboard")] {
+        for (mode, keys, command) in [("normal", "<space>K", "keyboard"), (PANEL_MODE, "<esc>", "keyboard")] {
             if let Err(error) = reg::bind_key(mode, keys, command) {
                 ed::message(&format!("keyboard: {error}"));
             }
@@ -101,9 +104,10 @@ impl Guest for Keyboard {
             }
             match ui.action {
                 UiAction::Closed => state.panel = None,
-                // A key clicked: the ones that don't type a character.
-                UiAction::Clicked => {
-                    if let Some(key) = ui.widget.strip_prefix(KEY_ID) {
+                // A key clicked (the way to the ones that don't type a
+                // character): its link names it.
+                UiAction::LinkClicked(link) => {
+                    if let Some(key) = link.strip_prefix(KEY_ID) {
                         select(state, key.to_string());
                     }
                 }
@@ -126,7 +130,7 @@ fn toggle(state: &mut State) {
     let spec = PanelSpec {
         title: "keyboard: press a key (Esc closes)".to_string(),
         placement: Placement::Bottom,
-        size: 45,
+        size: 25,
         mode: Some(PANEL_MODE.to_string()),
     };
     let panel = panels::open_panel(&spec, &content(None));
@@ -257,24 +261,14 @@ fn uses<'a>(bindings: &'a [BindingInfo], mode: &str, key: &str) -> Vec<&'a Bindi
 
 // ----- Drawing -----
 
-/// The keyboard, `selected` highlighted, and what that key does.
+/// The keyboard, `selected` highlighted, and beside it what that key does.
 fn content(selected: Option<&str>) -> PanelContent {
     let bindings = reg::list_bindings();
-    let mut widgets = Vec::new();
-
-    // The keyboard, compact: its halves apart, a gap between the hands.
-    for (row, (left, right)) in ROWS.iter().enumerate() {
-        let row_id = format!("row-{row}");
-        widgets.push(widget(&row_id, None, WidgetKind::Row));
-        for (column, key) in left.iter().chain(std::iter::once(&"")).chain(right.iter()).enumerate() {
-            key_cell(&mut widgets, &row_id, &format!("{row_id}-{column}"), key, selected);
-        }
-    }
-    widgets.push(widget("row-special", None, WidgetKind::Row));
-    for (column, key) in SPECIAL.iter().enumerate() {
-        key_cell(&mut widgets, "row-special", &format!("special-{column}"), key, selected);
-    }
-    widgets.push(widget("divider", None, WidgetKind::Divider));
+    let mut widgets = vec![widget("layout", None, WidgetKind::Row)];
+    let mut board = keyboard(&bindings, selected);
+    board.parent = Some("layout".into());
+    widgets.push(board);
+    widgets.push(widget(DETAILS, Some("layout"), WidgetKind::Column(BoxStyle::Plain)));
 
     let Some(key) = selected else {
         let hint = "Press a key to see what it does in every mode. Keys that don't type a character \
@@ -313,16 +307,83 @@ fn content(selected: Option<&str>) -> PanelContent {
     PanelContent::Widgets(widgets)
 }
 
-/// One key: a button to click, in a card when it's the one selected. "" is
-/// an empty place (or the gap between the hands).
-fn key_cell(widgets: &mut Vec<Widget>, row: &str, id: &str, key: &str, selected: Option<&str>) {
-    let chosen = selected == Some(key) && !key.is_empty();
-    let style = if chosen { BoxStyle::Card } else { BoxStyle::Plain };
-    widgets.push(widget(id, Some(row), WidgetKind::Column(style)));
-    if key.is_empty() {
-        return;
+// ----- The keyboard itself, drawn small -----
+
+/// A key's height, an ordinary key's width, and the space between keys
+/// (pixels): small, so the whole keyboard takes little room.
+const KEY_HEIGHT: i32 = 22;
+const KEY_WIDTH: i32 = 28;
+const KEY_GAP: i32 = 3;
+/// The space between the two hands.
+const HANDS_GAP: i32 = 14;
+/// Width of a character of a small label.
+const CHAR: f64 = 7.2;
+
+/// A key's width: an ordinary one's, or more for a named key's label.
+fn key_width(key: &str) -> i32 {
+    match key {
+        "space" => KEY_WIDTH * 4,
+        _ => {
+            let label = (label(key).chars().count() as f64 * CHAR).ceil() as i32 + 10;
+            label.max(KEY_WIDTH)
+        }
     }
-    widgets.push(widget(&format!("{KEY_ID}{key}"), Some(id), WidgetKind::Button(label(key))));
+}
+
+/// The keyboard, on a canvas: the rows with a gap between the hands, then
+/// the keys beside the rest. The selected key is in the accent color; keys
+/// bound in some mode are tinted, free ones are faint. Clicking a key sends
+/// its link (`key:<name>`).
+fn keyboard(bindings: &[BindingInfo], selected: Option<&str>) -> Widget {
+    // Every key some binding uses, on any layer.
+    let bound: std::collections::HashSet<String> = bindings.iter().flat_map(|b| presses(&b.keys)).map(|p| p.key).collect();
+    let mut shapes = Vec::new();
+    let mut widest = 0;
+    let mut draw_row = |y: i32, keys: &mut dyn Iterator<Item = &str>| {
+        let mut x = 0;
+        for key in keys {
+            if key == "|" {
+                x += HANDS_GAP - KEY_GAP;
+                continue;
+            }
+            let width = key_width(if key.is_empty() { "q" } else { key });
+            // An empty place keeps the columns, drawing nothing.
+            if !key.is_empty() {
+                let role = if selected == Some(key) {
+                    Role::Accent
+                } else if bound.contains(key) {
+                    Role::Link
+                } else {
+                    Role::Muted
+                };
+                let link = Some(format!("{KEY_ID}{key}"));
+                // The canvas fills a rect with a faint wash, so the selected
+                // key's is laid on three times over to be a solid color.
+                let layers = if selected == Some(key) { 3 } else { 1 };
+                for _ in 0..layers {
+                    shapes.push(Shape { kind: ShapeKind::Rect(RectShape { x, y, width, height: KEY_HEIGHT, filled: true }), role, link: link.clone() });
+                }
+                let text = label(key);
+                let text_width = (text.chars().count() as f64 * CHAR) as i32;
+                let label_role = Role::Normal;
+                shapes.push(Shape {
+                    kind: ShapeKind::Label(LabelShape { x: x + (width - text_width) / 2, y: y + 4, text, size: TextSize::Small }),
+                    role: label_role,
+                    link,
+                });
+            }
+            x += width + KEY_GAP;
+        }
+        widest = widest.max(x);
+    };
+    for (row, (left, right)) in ROWS.iter().enumerate() {
+        let y = row as i32 * (KEY_HEIGHT + KEY_GAP);
+        draw_row(y, &mut left.iter().copied().chain(std::iter::once("|")).chain(right.iter().copied()));
+    }
+    let y = ROWS.len() as i32 * (KEY_HEIGHT + KEY_GAP);
+    draw_row(y, &mut SPECIAL.iter().copied());
+    let height = (ROWS.len() as i32 + 1) * (KEY_HEIGHT + KEY_GAP);
+    widget("keyboard", None, WidgetKind::Canvas(CanvasSpec { width: widest.max(1) as u32, height: height as u32, shapes, zoomable: false }))
 }
 
 /// How a key is labelled.
@@ -355,8 +416,9 @@ fn widget(id: &str, parent: Option<&str>, kind: WidgetKind) -> Widget {
     }
 }
 
+/// Text in the column beside the keyboard.
 fn text(id: &str, spans: Vec<StyledSpan>, size: TextSize) -> Widget {
-    widget(id, None, WidgetKind::Text(TextBlock { spans, size }))
+    widget(id, Some(DETAILS), WidgetKind::Text(TextBlock { spans, size }))
 }
 
 fn span(text: &str, role: Role) -> StyledSpan {

@@ -20,6 +20,8 @@ pub fn content(state: &State) -> PanelContent {
         kind: WidgetKind::TextArea(TextAreaSpec {
             placeholder: "Ask Claude…  (Ctrl-Enter sends)".to_string(),
             value: String::new(),
+            live: false,
+            syntax: None,
             rows: 4,
         }),
     }];

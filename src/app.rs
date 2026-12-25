@@ -20,7 +20,7 @@ use crate::terminal::{self, Panel, Started, TerminalConfig};
 
 /// Shown while plugins load, and the scratch buffer's text afterwards.
 const WELCOME: &str = "\
-Welcome to Arrow, a Kakoune-style editor. New here? Press : and run tutor.
+Welcome to Arrow, a Kakoune-style editor. New here? Press Space c and run tutor.
 
 Editing happens at dots: cursors that are also selections. . adds a dot on the
 line below the newest one, and , removes the oldest. Every command below acts at
@@ -32,11 +32,12 @@ Right: h j k l move, u i o select words (back, end, next), ' selects a line,
 U I O) extends a dot instead of moving it.
 Left, home row, inserts: f before, a after (F A at the line's ends), s S on a
 new line. The row above deletes: e deletes, r changes, t replaces characters.
-The row below switches modes: x the command menu, c the code lens, v ast mode.
+The row below switches modes: c the code lens, v ast mode.
 Esc returns to normal mode. y yanks, p pastes, z undoes, Z redoes.
 
-Press : or Alt-x for the command menu. Type to filter, arrows or Ctrl-n/p to
-choose, Tab to complete, Enter to run, Esc to close.
+Space opens menus: Space c the command menu, f files, b buffers, i Claude,
+s the syntax tree, ? every binding, K the keyboard. In the command menu, type
+to filter, arrows or Ctrl-n/p to choose, Tab to complete, Enter to run.
 
 All of the above, the command menu included, comes from the bundled core plugin.
 The menu itself is generic: any plugin can open one. The text-tools plugin adds
@@ -75,6 +76,9 @@ pub struct App {
     terminal_revision: u64,
     /// When the window will next wake for plugins' timers, if it's waiting.
     timer_wake: Option<std::time::Instant>,
+    /// The editor character the mouse was last over, so plugins hear only of
+    /// changes.
+    hover: Option<usize>,
 }
 
 pub enum Message {
@@ -97,6 +101,8 @@ pub enum Message {
     Area(PanelMessage),
     /// A plugin's timer may be due.
     Tick,
+    /// The mouse is over this character of the editor's text, or left it.
+    Hover(Option<usize>),
 }
 
 /// What the editor-and-panels layout reports. Its own type because iced's
@@ -108,6 +114,7 @@ enum Layout {
     Focus(Option<PanelId>),
     Run(String),
     Area(PanelMessage),
+    Hover(Option<usize>),
 }
 
 impl std::fmt::Debug for Message {
@@ -122,6 +129,7 @@ impl std::fmt::Debug for Message {
             Message::Run(command) => f.debug_tuple("Run").field(command).finish(),
             Message::Area(_) => f.debug_tuple("Area").finish(),
             Message::Tick => f.write_str("Tick"),
+            Message::Hover(at) => f.debug_tuple("Hover").field(at).finish(),
         }
     }
 }
@@ -191,6 +199,7 @@ impl App {
             terminal: Panel::new(terminal_config),
             terminal_revision: 0,
             timer_wake: None,
+            hover: None,
         };
         let start = Task::perform(Session::start(WELCOME, true), |session| {
             Message::Done(Box::new(session), Vec::new())
@@ -266,8 +275,29 @@ impl App {
             }
             Message::Run(command) => self.outputs.push(External::Run(command)),
             Message::Area(PanelMessage::Edit(id, widget, action)) => {
-                if let Some(area) = self.areas.get_mut(&(id, widget)) {
+                let edit = action.is_edit();
+                let live = area_is_live(self.panels(), id, &widget);
+                if let Some(area) = self.areas.get_mut(&(id, widget.clone())) {
                     area.content.perform(action);
+                    // A live text area tells its plugin about every edit.
+                    if edit && live {
+                        // The plugin will send this text back as the area's
+                        // value: it's the same, so it mustn't count as a
+                        // change (that would move the cursor to the end).
+                        area.value = area.content.text();
+                        let changed = UiEvent { panel: id, widget, action: UiAction::InputChanged(area.content.text()) };
+                        // Only the latest text matters: drop older ones still waiting.
+                        self.outputs.retain(|o| !matches!(o, External::Ui(UiEvent { panel, widget: w, action: UiAction::InputChanged(_) }) if *panel == changed.panel && *w == changed.widget));
+                        self.outputs.push(External::Ui(changed));
+                    }
+                }
+            }
+            Message::Hover(at) => {
+                if at != self.hover {
+                    self.hover = at;
+                    // Only where the mouse is now matters.
+                    self.outputs.retain(|o| !matches!(o, External::Hover(_)));
+                    self.outputs.push(External::Hover(at));
                 }
             }
             Message::Area(PanelMessage::Submit(id, widget)) => {
@@ -388,6 +418,7 @@ impl App {
             Layout::Focus(panel) => Message::Focus(panel),
             Layout::Run(command) => Message::Run(command),
             Layout::Area(message) => Message::Area(message),
+            Layout::Hover(at) => Message::Hover(at),
         });
         match self.terminal.view() {
             Some(terminal) => column![main, terminal].into(),
@@ -402,7 +433,19 @@ impl App {
 
 /// The editor's text with the status bar under it.
 fn editor_area<'a>(editor: &'a TextEditor, status: &'a Status, buffer: BufferId) -> Element<'a, Layout> {
-    column![editor.view(), status_bar::view(editor.editor(), status, buffer, Layout::Run)].into()
+    // The text says which character the mouse is over; leaving it says none.
+    let on_hover: std::rc::Rc<dyn Fn(usize) -> Layout> = std::rc::Rc::new(|at| Layout::Hover(Some(at)));
+    let text = mouse_area(editor.view_with_hover(Some(on_hover))).on_exit(Layout::Hover(None));
+    column![text, status_bar::view(editor.editor(), status, buffer, Layout::Run)].into()
+}
+
+/// Whether text area `widget` of panel `id` sends every edit (`live`).
+fn area_is_live(panels: &Panels, id: PanelId, widget: &str) -> bool {
+    use crate::plugins::ui_types::WidgetKind;
+    let Some(crate::plugins::Content::Widgets(widgets)) = panels.get(id).map(|p| &p.content) else {
+        return false;
+    };
+    widgets.iter().any(|w| w.id == widget && matches!(&w.kind, WidgetKind::TextArea(spec) if spec.live))
 }
 
 /// The editor with plugins' panels around it: bottom panels under it, then
@@ -542,6 +585,7 @@ mod tests {
             terminal: Panel::new(TerminalConfig::default()),
             terminal_revision: 0,
             timer_wake: None,
+            hover: None,
         };
         // The first key sends the session off in a task; the view falls back to
         // the frame it left behind.
@@ -593,6 +637,7 @@ mod tests {
             terminal: Panel::new(TerminalConfig::default()),
             terminal_revision: 0,
             timer_wake: None,
+            hover: None,
         };
         // Drawn from the session, and from the frame while it's away.
         let _ = window.view();
@@ -626,6 +671,8 @@ mod tests {
                     placeholder: "ask".into(),
                     value: value.into(),
                     rows: 3,
+                    live: false,
+                    syntax: None,
                 }),
             }]
         };
@@ -651,6 +698,7 @@ mod tests {
             terminal: Panel::new(TerminalConfig::default()),
             terminal_revision: 0,
             timer_wake: None,
+            hover: None,
         };
         let key = (id, "prompt".to_string());
         let sync = |window: &mut super::App| {
@@ -701,6 +749,7 @@ mod tests {
             terminal: Panel::new(TerminalConfig::default()),
             terminal_revision: 0,
             timer_wake: None,
+            hover: None,
         };
         // From the session, and from the frame while it's away.
         let _ = window.view();

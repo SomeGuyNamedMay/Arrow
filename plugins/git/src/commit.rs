@@ -89,6 +89,8 @@ fn content(g: &Git) -> PanelContent {
             kind: WidgetKind::TextArea(TextAreaSpec {
                 placeholder: "The commit message: a summary line, a blank line, then details".to_string(),
                 value: g.commit.value.clone(),
+                live: false,
+                syntax: None,
                 rows: 8,
             }),
         },

@@ -70,20 +70,23 @@ switches to other modes. Editing keys sit where they fit.
 | `R` | replace the selection with what was copied |
 | `t` | replace every selected character with the next one typed |
 | **Left hand, the row below: other modes** | |
-| `x` | the command menu (also `:` and `Alt-x`) |
 | `c` | the code lens (see [Code lens](#code-lens)) |
 | `v` | ast mode: select syntax tree nodes (see [Ast mode](#ast-mode)) |
 | `Esc` | back to normal mode |
+| **Space: menus and panels** | |
+| `Space c` | the command menu: type to filter, Enter to run |
+| `Space f` | file manager (ranger style; `h` `j` `k` `l` to move, Enter to open) |
+| `Space b` | switch between open buffers |
+| `Space i` | open the Claude Code panel and type a message (see below); `Space I` shows or hides it |
+| `Space O` | list Claude's changes waiting, to go to one |
+| `Space s` | the syntax tree's icicle: the cursor's node and two levels below, moved through with `h` `j` `k` `l` (see [Syntax tree icicle](#syntax-tree-icicle)) |
+| `Space ?` | list every key binding and what it does |
+| `Space K` or `:keyboard` | the keyboard panel: a small keyboard at the bottom (keys with a binding tinted); press a key (or click one, for Enter, Tab, the arrows…) and it changes color, with what it does in every mode listed beside the keyboard, Shift, Alt, Ctrl and sequences included. Keys are looked up, not acted on, while it's open; `Esc` closes it |
 | **Editing** | |
 | `y` `p` `P` | yank, paste after, paste before |
 | `~`, `` ` `` | uppercase, lowercase |
 | `>` `<` | indent, dedent |
 | `z` `Z` | undo, redo |
-| `:` or `Alt-x` | command menu: type to filter, Enter to run |
-| `?` | list every key binding and what it does |
-| `Alt-?` or `:keyboard` | the keyboard panel: a compact keyboard at the bottom; press a key (or click one, for Enter, Tab, the arrows…) to highlight it and list what it does in every mode, Shift, Alt, Ctrl and sequences included. Keys are looked up, not acted on, while it's open; `Esc` closes it |
-| `Space f` | file manager (ranger style; `h` `j` `k` `l` to move, Enter to open) |
-| `Space b` | switch between open buffers |
 | `Ctrl-s` or `:write` | save the buffer to its file (folders it needs are made) |
 | `:new-file` | create a file: asks for its path (starting in the current file's folder), writes it, and opens it; an existing file is just opened |
 | `Space k` | close the current buffer (refused if it has unsaved changes; `:discard-buffer` closes it anyway) |
@@ -93,12 +96,9 @@ switches to other modes. Editing keys sit where they fit.
 | `:reload`, `:reload-all` | read the file again from disk (`reload !` throws away unsaved changes) |
 | `:markdown-preview` | preview the current Markdown file in a panel beside it (again to close) |
 | `:markdown-inline` | turn the inline Markdown preview off or on (see below) |
-| `Space i` | open the Claude Code panel and type a message (see below) |
-| `Space I` | show or hide the Claude panel |
 | `Space y`, `Space n` | accept or reject Claude's change the cursor is on (or, with none there, the tool it asks to use) |
 | `Space Y`, `Space N` | accept or reject everything Claude is waiting on |
 | `Space o`, `Space u` | go to Claude's next / previous change, in the files |
-| `Space O` | list Claude's changes waiting, to go to one |
 | `Ctrl-w` or click | move the keys to the next panel (or the one clicked), and back to the editor |
 | `Ctrl-t` or `Space t` | open the terminal and type into it (in the terminal, `Ctrl-t` goes back to the editor) |
 | `Alt-t` | show or hide the terminal |
@@ -413,6 +413,22 @@ captures named as in nvim-treesitter and Helix. The letters are `f`
 (block_comment) @comment.around
 ```
 
+### Syntax tree icicle
+
+`Space s` (`:syntax-tree`) opens a panel beside the editor with nothing in it but
+the tree-sitter tree around the cursor, as an icicle: three rows of bars.
+The node at the cursor is on top, its children under it, and theirs under
+those, each row its own soft color. Every node is labelled in full (its
+field and kind, or a short leaf's text): a bar is as wide as its label, or
+as its children together.
+
+It opens with the keys, and `h` `j` `k` `l` (or the arrows) move through the
+tree from the node on top: `k` up to its parent, `j` down to its first
+child, `h` and `l` to the nodes either side. Each selects the node it lands
+on in the editor, which then becomes the top; so does clicking a bar. A
+drawing wider than the panel pans by dragging. `Esc` gives the keys back to
+the editor (the icicle stays open, following the cursor), and `Space s` closes it.
+
 ### Code lens
 
 As in Lapce, `c` (or `Space l`, `Ctrl-e`, `:code-lens`) zooms out: the file's outline (its
@@ -555,9 +571,15 @@ of the window, showing either widgets or a buffer's text. The widgets are:
 - styled text, with roles such as heading, code or link, and sizes;
 - columns, which can be framed as code, a quote or a card;
 - rows, buttons, dividers and spacers;
+- hover text, which says when the mouse comes onto it and leaves
+  (`hovered(true)` / `hovered(false)`);
 - one-line text inputs, and text areas of several lines (Enter starts a new
-  line, `Ctrl-Enter` sends the text and empties the box). `focus-input` puts
-  the cursor in either, ready to type.
+  line, `Ctrl-Enter` sends the text and empties the box). A `live` text area
+  sends its text on every edit, and `syntax: "query"` colors it as a
+  tree-sitter query. `focus-input` puts the cursor in either, ready to type;
+- canvases: rectangles, lines and labels in the plugin's own units, scaled to
+  the panel, colored by role. A `zoomable` one zooms with the wheel and pans
+  when dragged, and a shape with a `link` is clickable.
 
 A panel can also show a **list driven by keys** (`list-view`), which Arrow
 runs like a menu: rows that are items, section headers and lines of text;
@@ -661,6 +683,11 @@ text after its end that isn't part of the buffer (git blame).
 Virtual lines (`set-virtual-lines`) are whole lines drawn above a line that
 aren't in the buffer either: the cursor never goes into them, and they move
 with the text. Claude's changes use them for the lines a change removes.
+Nesting (`set-nesting`) draws ranges as boxes inside boxes: each range a
+character is in deepens its background (theme slot `editor.nesting`).
+
+Plugins that subscribe to `editor-hover` hear which character of the buffer
+the mouse is over, each time it moves to another one, and when it leaves.
 Each plugin's decorations live in named layers per buffer, and setting a
 layer replaces it. When the text changes, the editor moves decorations along
 with it and drops the ones the change touched, so the plugin can recompute
@@ -681,7 +708,13 @@ tree is behind, and `captures` says so.
 
 `node-covering` and `node-children` walk the tree a step at a time: the
 smallest named node covering a range (or the smallest bigger one, to grow a
-selection), and a node's named children. Ast mode is built on them.
+selection), and a node's named children (`node-all-children` includes
+punctuation). Each node comes with its field name and whether it's named, an
+`ERROR` or `MISSING`. Ast mode is built on them. `subtree` returns a whole
+subtree in one call (depth- and size-limited, for drawing it), `errors` every
+parse error, `changed-ranges` what the last reparse changed, and
+`node-kinds` / `field-names` what a query on the language can use.
+`save-query` saves a query file for the current buffer's language.
 
 ## How it's built
 

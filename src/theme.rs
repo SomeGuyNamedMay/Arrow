@@ -58,6 +58,8 @@ palette! {
     editor_dot_text: "editor.dot-text" = (25, 23, 36),
     editor_insert_dot: "editor.insert-dot" = (156, 207, 216),
     editor_code_background: "editor.code-background" = (38, 35, 58),
+    // Nested ranges (`decorations.set-nesting`), at low strength.
+    editor_nesting: "editor.nesting" = (196, 167, 231),
     // Menus, like the command menu.
     menu_background: "menu.background" = (31, 29, 46),
     menu_text: "menu.text" = (224, 222, 244),
@@ -170,6 +172,6 @@ mod tests {
         assert_eq!(palette.ansi()[1], red);
         assert!(palette.set("editor.bakground", red).is_err(), "typos are reported");
         assert!(SLOTS.contains(&"status.insert"));
-        assert_eq!(SLOTS.len(), 63);
+        assert_eq!(SLOTS.len(), 64);
     }
 }

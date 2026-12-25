@@ -17,6 +17,8 @@ interface types {
         mode-changed,
         /// A named command ran (from a key binding, the command menu or a plugin).
         command-executed,
+        /// The mouse moved onto other text in the editor, or off it.
+        editor-hover,
     }
 
     variant event {
@@ -38,6 +40,9 @@ interface types {
         /// A timer this plugin set (`registry.set-timer`) went off, with its
         /// name. Sent only to that plugin.
         timer(string),
+        /// The mouse is over this character of the current buffer, or (none)
+        /// left the text. Only when it moves to another character.
+        editor-hover(option<u32>),
     }
 
     enum output-stream { stdout, stderr }
@@ -180,10 +185,62 @@ interface types {
         placeholder: string,
         /// The text to start with. What the user types is kept while the
         /// plugin redraws the panel; it's replaced only when the plugin sends
-        /// a different value.
+        /// a different value (the cursor then goes to the end).
         value: string,
         /// Its height, in lines (1 to 20).
         rows: u8,
+        /// Send `input-changed` with the whole text on every edit, not just
+        /// `submitted` on Ctrl-Enter.
+        live: bool,
+        /// Color the text as this syntax: "query" (tree-sitter queries).
+        syntax: option<string>,
+    }
+
+    /// A drawing, in pixels: `width` by `height`, drawn at that size. A
+    /// `zoomable` one wider than the panel is panned by dragging.
+    record canvas-spec {
+        /// Its size, in pixels. A zoomable canvas fills the width it's
+        /// given; one that isn't keeps this width, so it can sit in a row.
+        width: u32,
+        height: u32,
+        shapes: list<shape>,
+        /// The mouse wheel zooms and dragging pans; a double click resets.
+        zoomable: bool,
+    }
+
+    /// One thing drawn on a canvas, in its units. A shape with a `link` is
+    /// clickable: clicking sends `link-clicked` with it. Text stays its own
+    /// size as the drawing scales, so a label right after a `rect` with the
+    /// same link is kept inside it (shortened with …, or left out).
+    record shape {
+        kind: shape-kind,
+        role: role,
+        link: option<string>,
+    }
+
+    variant shape-kind {
+        /// x, y, width, height, corners rounded: filled with a soft wash of
+        /// its role's color, or (not `filled`) outlined in it.
+        rect(rect-shape),
+        /// From (x1, y1) to (x2, y2).
+        line(tuple<s32, s32, s32, s32>),
+        /// Text with its top left at (x, y), in a text size.
+        label(label-shape),
+    }
+
+    record rect-shape {
+        x: s32,
+        y: s32,
+        width: s32,
+        height: s32,
+        filled: bool,
+    }
+
+    record label-shape {
+        x: s32,
+        y: s32,
+        text: string,
+        size: text-size,
     }
 
     record input-spec {
@@ -206,10 +263,15 @@ interface types {
         input(input-spec),
         /// A box for several lines of text. Enter starts a new line;
         /// Ctrl-Enter sends `submitted` with the text and empties the box.
-        /// Typing sends nothing.
+        /// Typing sends nothing, unless it's `live`.
         text-area(text-area-spec),
         divider,
         spacer,
+        /// Text that says when the mouse is over it: `hovered(true)` as it
+        /// comes, `hovered(false)` as it goes.
+        hover-text(text-block),
+        /// A drawing (see `canvas-spec`).
+        canvas(canvas-spec),
     }
 
     /// One widget of a panel. WIT has no recursive types, so a panel's
@@ -225,7 +287,7 @@ interface types {
     enum placement { left, right, bottom }
 
     record panel-spec {
-        /// Shown in the panel's header.
+        /// Shown in the panel's header. Empty: no header, just the content.
         title: string,
         placement: placement,
         /// Share of the window's width (left, right) or height (bottom), as a
@@ -300,6 +362,8 @@ interface types {
         link-clicked(string),
         input-changed(string),
         submitted(string),
+        /// The mouse came onto (true) or left (false) a `hover-text`.
+        hovered(bool),
         /// The user closed the panel. It's gone when this arrives.
         closed,
     }

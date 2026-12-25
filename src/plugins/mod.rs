@@ -94,6 +94,8 @@ const BUNDLED: &[(&str, &[u8], bool, &[&str])] = &[
     ("keyboard", include_bytes!(concat!(env!("OUT_DIR"), "/keyboard.wasm")), false, &[]),
     // The tutorial (`:tutor`), its keys filled in from the bindings.
     ("tutor", include_bytes!(concat!(env!("OUT_DIR"), "/tutor.wasm")), false, &[]),
+    // The syntax tree's icicle (`:syntax-tree`).
+    ("syntax-tree", include_bytes!(concat!(env!("OUT_DIR"), "/syntax_tree.wasm")), false, &[]),
 ];
 
 /// What a plugin may reach outside its sandbox. By default, nothing but
@@ -546,6 +548,9 @@ pub enum External {
     /// Plugins' timers may be due: the session sends each due one to its
     /// plugin.
     Timers,
+    /// The mouse is over this character of the editor's text, or left it:
+    /// for plugins subscribed to `editor-hover`.
+    Hover(Option<usize>),
 }
 
 impl External {
@@ -554,7 +559,7 @@ impl External {
         match self {
             Self::Process(event) => core.processes.owner(event.id()),
             Self::Ui(event) => core.panels.owner(event.panel),
-            Self::Focus(_) | Self::Run(_) | Self::Timers => None,
+            Self::Focus(_) | Self::Run(_) | Self::Timers | Self::Hover(_) => None,
         }
     }
 
@@ -563,7 +568,7 @@ impl External {
         match self {
             Self::Process(event) => Some(event.to_event()),
             Self::Ui(event) => Some(event.to_event()),
-            Self::Focus(_) | Self::Run(_) | Self::Timers => None,
+            Self::Focus(_) | Self::Run(_) | Self::Timers | Self::Hover(_) => None,
         }
     }
 }

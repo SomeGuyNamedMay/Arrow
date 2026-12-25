@@ -175,6 +175,16 @@ impl Syntax {
             .set_language(&loaded.language)
             .map_err(|e| format!("syntax: {e}"))?;
         let tree = parse(&mut self.parser, editor.editor().rope(), current.tree.as_ref());
+        // What the edits changed in the tree, for plugins to show
+        // (`syntax.changed-ranges`): the old tree, edited, against the new.
+        let rope = editor.editor().rope();
+        let changed: Vec<std::ops::Range<usize>> = match (&current.tree, &tree) {
+            (Some(old), Some(new)) => old
+                .changed_ranges(new)
+                .map(|range| rope.byte_to_char(range.start_byte.min(rope.len_bytes()))..rope.byte_to_char(range.end_byte.min(rope.len_bytes())))
+                .collect(),
+            _ => Vec::new(),
+        };
         current.tree = tree.clone();
         // For plugins' queries, marked with the text's revision it matches.
         editor.set_syntax_tree(tree.clone().map(|tree| SyntaxTree {
@@ -182,6 +192,7 @@ impl Syntax {
             language: current.language.clone(),
             revision: editor.editor().revision(),
             dir: self.queries_dir.clone(),
+            changed: Arc::new(changed),
         }));
         editor.set_highlighter(match (tree, &loaded.highlights) {
             (Some(tree), Some(query)) => Some(Highlighter {

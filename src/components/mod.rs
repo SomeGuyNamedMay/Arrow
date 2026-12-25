@@ -3,6 +3,8 @@ pub mod keys;
 pub mod list;
 pub mod menu;
 pub mod panel;
+pub mod panel_canvas;
+pub mod query_highlight;
 pub mod status_bar;
 pub mod text_editor;
 pub mod tree_menu;

@@ -7,6 +7,7 @@
 
 mod decorations;
 mod editor;
+mod hover;
 
 use crate::theme;
 use std::cell::Cell;
@@ -108,11 +109,16 @@ impl TextEditor {
         &mut self.editor
     }
 
-    pub fn view<'a, Message: 'a>(&'a self) -> Element<'a, Message> {
+    /// The editor, saying through `on_hover` which character of the buffer
+    /// the mouse is over (see [`hover`]).
+    pub fn view_with_hover<'a, Message: 'a>(
+        &'a self,
+        on_hover: Option<std::rc::Rc<dyn Fn(usize) -> Message + 'a>>,
+    ) -> Element<'a, Message> {
         // Lines aren't wrapped, so a long one is wider than the editor. Clip
         // it to the editor's own area, or it would be drawn over whatever is
         // beside the editor (a plugin's panel, say).
-        let buffer = container(responsive(move |size| self.view_lines(size)))
+        let buffer = container(responsive(move |size| self.view_lines(size, on_hover.clone())))
             .padding(PADDING)
             .width(Fill)
             .height(Fill)
@@ -127,7 +133,11 @@ impl TextEditor {
     }
 
     /// Draw only the lines that fit, scrolled so the cursor is visible.
-    fn view_lines<'a, Message: 'a>(&'a self, size: Size) -> Element<'a, Message> {
+    fn view_lines<'a, Message: 'a>(
+        &'a self,
+        size: Size,
+        on_hover: Option<std::rc::Rc<dyn Fn(usize) -> Message + 'a>>,
+    ) -> Element<'a, Message> {
         let editor = &self.editor;
         let line_count = editor.line_count();
         let (cursor_line, _) = editor.cursor_position();
@@ -233,11 +243,20 @@ impl TextEditor {
                         }),
                 );
             }
-            let content = rich_text(spans)
+            let content: Element<'a, Message> = rich_text(spans)
                 .font(Font::MONOSPACE)
                 .size(FONT_SIZE * look.scale)
                 .line_height(line_height)
-                .wrapping(Wrapping::None);
+                .wrapping(Wrapping::None)
+                .into();
+            // Hovering says which character the mouse is over.
+            let content = match &on_hover {
+                Some(on_hover) => {
+                    let line_text = editor.slice(start, end);
+                    hover::HoverLine::new(content, line_text, FONT_SIZE * look.scale, LINE_HEIGHT * look.scale, start, on_hover.clone()).into()
+                }
+                None => content,
+            };
             // Exactly its height: a glyph from a fallback font (a concealed
             // `→`, say) has taller metrics, and would otherwise make its line
             // taller than the rest and throw off the scrolling's sums.
@@ -335,11 +354,16 @@ impl TextEditor {
             .copied()
             .filter(|d| d.start < end + 1 && d.end > start)
             .collect();
+        // Nesting ranges on this line: each one a character is in deepens
+        // its background.
+        let nesting = editor.decorations().nesting_touching(start, end + 1);
         let look_at = |i: usize| {
-            decorations
+            let look = decorations
                 .iter()
                 .filter(|d| d.start <= i && i < d.end)
-                .fold(Look::default(), |look, d| look.over(d.look))
+                .fold(Look::default(), |look, d| look.over(d.look));
+            let depth = nesting.iter().filter(|r| r.start <= i && i < r.end).count();
+            Look { nesting: depth.min(usize::from(u8::MAX)) as u8, ..look }
         };
         let concealed = self.concealed(&decorations, start, end, !dots.is_empty());
 
@@ -472,6 +496,10 @@ fn styled_span(palette: &theme::Palette, content: String, (style, color, look): 
     }
     if look.code_background {
         span = span.background(palette.editor_code_background);
+    } else if look.nesting > 0 {
+        // Boxes inside boxes: the nesting color, stronger with each level.
+        let strength = (0.045 * f32::from(look.nesting)).min(0.2);
+        span = span.background(Color { a: strength, ..palette.editor_nesting });
     }
     match style {
         Style::Plain => span,

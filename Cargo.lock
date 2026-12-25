@@ -4317,6 +4317,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "syntax-tree"
+version = "0.1.0"
+dependencies = [
+ "wit-bindgen 0.63.0",
+]
+
+[[package]]
 name = "sys-locale"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -78,8 +78,12 @@ src/
                          `svg` feature) of keys that can follow a prefix:
                          `Registry::prefix_options` → `Core::key_hint`,
                          cleared each key, drawn by `App::view` in a stack
-  components/            widgets: text_editor/ (Editor storage + view),
-                         menu.rs, tree_menu.rs, keys.rs (Kakoune key notation)
+  components/            widgets: text_editor/ (Editor storage + view;
+                         hover.rs: a line that hit-tests the mouse with the
+                         renderer's own layout), menu.rs, tree_menu.rs,
+                         keys.rs (Kakoune key notation), panel_canvas.rs (the
+                         `canvas` widget: shapes, zoom/pan, clicks),
+                         query_highlight.rs (text areas with `syntax: "query"`)
 plugins/
   core/                  modes, motions, editing, dot shifting, merging, undo;
                          ast mode: every syntax tree selection (nodes via
@@ -106,12 +110,19 @@ plugins/
   lens/                  Lapce-style code lens: the outline full size, other
                          lines shrunk (line-style scales down to 10%), from
                          queries/<language>/lens.scm or indentation
-  keyboard/              the keyboard panel (`:keyboard`, Alt-?): press a key
+  keyboard/              the keyboard panel (`:keyboard`, Space K): press a key
                          to see its operations in every mode; its panel mode's
-                         fallback catches typed keys, buttons the rest
+                         fallback catches typed keys; the keys are drawn
+                         small on a canvas (the selected one recolored),
+                         clicks arrive as their `key:<name>` links
   tutor/                 the tutorial (`:tutor`): lessons in src/tutor.txt,
                          keys written as `{{command}}` and filled in from
                          `list-bindings` when it opens
+  syntax-tree/           the syntax tree's icicle (`:syntax-tree`, Space s): a
+                         headerless panel (empty title) of one canvas, three
+                         rows from `syntax.subtree`, the cursor's node on
+                         top, bars sized to their labels (views.rs); its
+                         panel mode moves with hjkl by selecting nodes
   config-example/        an example config plugin (built, not bundled; tests
                          load it)
 tests/fixtures/          demo tree-sitter grammar + config used by syntax tests
@@ -138,7 +149,11 @@ tests/fixtures/          demo tree-sitter grammar + config used by syntax tests
       each line's height;
     - `syntax.captures` runs plugins' queries over the host's tree, and
       `node-covering` / `node-children` step through it a node at a time
-      (`SyntaxTree` in `syntax/query.rs`).
+      (`SyntaxTree` in `syntax/query.rs`); `subtree` and `errors` walk it in
+      native code, and `changed-ranges` is what `Syntax::update`'s last
+      reparse changed (`SyntaxTree::changed`). `save-query` is the one
+      host write outside buffers: a name-only query file in
+      `<config>/queries/<lang>/`.
   - **Keep the core plugin off the slow paths.** Never copy the whole buffer
     into it (`slice(0, len)`) and never loop over `char-at`. Use the helpers,
     or core's `char_at` window, which must be cleared (`forget_window`) after
@@ -302,6 +317,16 @@ tests/fixtures/          demo tree-sitter grammar + config used by syntax tests
   `Message::Tick`, which queues `External::Timers`; `Session::deliver` sends
   each due one to its owner as `Event::Timer`. They're one-shot: plugins set
   them again to repeat. Session tests fire them in `deliver_until`.
+- **Mouse over the editor** (`editor-hover`): each line's text is wrapped in
+  `text_editor::hover::HoverLine`, which on mouse movement lays the line
+  out with the renderer (`Paragraph::hit_test`) to find the character.
+  It publishes `Layout::Hover`; `App` drops repeats (`App::hover`), keeps
+  only the latest in `outputs` as `External::Hover`, and `Session::deliver`
+  queues `Event::EditorHover` for subscribers. Leaving the editor sends
+  `None`. Needs iced's `advanced` feature.
+- **Nesting** (`decorations.set-nesting`): ranges on a layer; a character's
+  background deepens with each range it's in (`Look::nesting`, palette slot
+  `editor.nesting`). They shift and drop like decorations.
 - **Gutter signs and text after lines** are `LineStyle::sign` / `after`:
   the editor view reserves a two-character sign column while any line has a
   sign (`Decorations::has_signs`), and appends the after-text as an italic
@@ -343,6 +368,15 @@ tests/fixtures/          demo tree-sitter grammar + config used by syntax tests
     `Message::Ui`. These are batched with program output in `App::outputs` as
     `External`, and `Session::deliver` sends them to the owner. For `Closed`,
     the panel is removed before the owner hears.
+  - **No header:** a panel whose `title` is empty is drawn without its
+    header (just the content, still outlined while focused).
+  - **Hover text and canvases:** `hover-text` is text in a `mouse_area`
+    reporting `hovered(bool)`; `canvas` is drawn by
+    `components/panel_canvas.rs` at one unit per pixel (a zoomable one
+    fills the width, a fixed one keeps its own so it fits in a row) (text keeps its size,
+    so a label after a rect with the same link is fitted inside it), its
+    zoom and pan kept in iced's canvas state, clicks on linked shapes sent
+    as `link-clicked`.
   - **Typed text** is kept in `App::typed`, tagged with the panel revision it
     was typed against. New content from the plugin (a new revision) puts the
     plugin's value back.
@@ -352,7 +386,10 @@ tests/fixtures/          demo tree-sitter grammar + config used by syntax tests
     redrawn while the user types keeps the typing. Their edits and Ctrl-Enter
     come out of `panel::view` as `PanelMessage::Edit`/`Submit` (not
     `UiEvent`s; no plugin call per key), and `Submit` empties the box and
-    sends `submitted`. `focus-input` queues `Panels::take_input_focus`, which
+    sends `submitted`. A `live` text area also sends `input-changed` on
+    every edit (`App::update`, which sets `Area::value` to the text so the
+    plugin echoing it back isn't a change), and a value the plugin changes
+    puts the cursor at the end. `focus-input` queues `Panels::take_input_focus`, which
     `App` turns into iced `operation::focus` on `panel::input_id`.
   - **Clicks:** `with_panels` wraps each panel, and the editor, in a
     `mouse_area`, so a click gives that area the keys. It reports
@@ -362,7 +399,11 @@ tests/fixtures/          demo tree-sitter grammar + config used by syntax tests
     same reason panels have `UiEvent`.
   - **Keys:** `Session::handle_key` sends keys to the focused panel. `Ctrl-w`
     (`panel-focus`) always cycles; then the panel's mode gets the key; then
-    the host's keys apply (scroll, `q`, `Esc`). Scrolling is queued in
+    the host's keys apply (scroll, `q`, `Esc`). The host's `Esc` gives the
+    keys back *and* passes the press on to the editor (`panel_key` returns
+    true), so one Escape also leaves insert or ast mode. A text area's
+    Escape is used up (leaving the box, keeping the panel's keys) only in a
+    panel with a mode; otherwise it passes on too. Scrolling is queued in
     `Panels::take_scrolls`, and `App` turns it into iced `scroll_by`/`snap_to`
     tasks on `panel::scroll_id`.
   - **Panel sizes are a `u8` percentage, not a float:** the core plugin
