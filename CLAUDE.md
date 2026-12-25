@@ -22,6 +22,13 @@ or the plugin API.
   - `cmake` on PATH: tree-sitter's `wasm` feature (via `wasmtime-c-api`) runs
     it to generate headers. On this machine it may only exist inside Visual
     Studio Build Tools (`...\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin`).
+- On Linux (NixOS), `flake.nix` provides all of this: `nix develop -c cargo
+  test`, or `nix build` / `nix run`. The package vendors from `Cargo.lock`.
+  The plugins are workspace members, so build.rs's nested wasm build works
+  offline. The package skips the tests and adds iced's dlopen'd graphics
+  libraries to the binary's rpath. A new `-sys` dependency may need its
+  library in the flake's `buildInputs` (as `zstd` does). Nix only sees files
+  git tracks, so `git add` new files before `nix build`.
 - `build.rs` rebuilds plugins automatically when `wit/` or `plugins/*/src`
   change, into `target/plugins`, and the host embeds them with `include_bytes!`.
 - `LNK4217` linker warnings on Windows come from tree-sitter's C code and are
@@ -36,6 +43,7 @@ wit/                     the plugin API (the contract between host and plugins):
                          one file per interface; world.wit has the package
                          line (its version) and the `plugin` world
 build.rs                 builds plugins/* to wasm and copies them to OUT_DIR
+flake.nix                Nix package, app and dev shell (Linux)
 src/
   main.rs                module overview, main()
   app.rs                 iced window: key inbox, Frame snapshot, async dispatch
@@ -107,9 +115,9 @@ plugins/
                          edits for approval (drawn inline as diffs, one
                          decorations layer and virtual lines per change,
                          decided in the document) and permission prompts
-  lens/                  Lapce-style code lens: the outline full size, other
-                         lines shrunk (line-style scales down to 10%), from
-                         queries/<language>/lens.scm or indentation
+  lens/                  folding (`c`): the block around the cursor (syntax node
+                         or indentation) shrunk to slivers but its first line;
+                         folds are line ranges, moved by diffing lines on edits
   keyboard/              the keyboard panel (`:keyboard`, Space K): press a key
                          to see its operations in every mode; its panel mode's
                          fallback catches typed keys; the keys are drawn
@@ -180,6 +188,13 @@ tests/fixtures/          demo tree-sitter grammar + config used by syntax tests
   is shared by all buffers. Ids are never reused. Each buffer has its own core
   plugin undo history (`follow_buffer`) and its own syntax tree (`Syntax`
   keyed by `BufferId`). The yank register is shared.
+- **Bundled Rust:** `src/syntax/bundled.rs` embeds tree-sitter-rust's wasm
+  and `highlights.scm` from `assets/syntax/` (laid out like the config
+  folder). `Languages::new` appends bundled languages the config didn't add
+  by name; a missing `grammars/<name>.wasm` or query file falls back to the
+  bundled one (highlights in `Syntax::load`, plugin queries in
+  `QueryCache::compile`). To bundle another language, add its files and an
+  entry in `LANGUAGES`.
 - **Syntax:** user grammars are `.wasm` files in `<config>/grammars/`, chosen
   by the config plugin's `add-language` from the buffer name's extension.
   Queries are in `<config>/queries/<lang>/highlights.scm`. When the config

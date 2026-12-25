@@ -29,7 +29,7 @@
 //!   with every other.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 wit_bindgen::generate!({
     world: "plugin",
@@ -40,7 +40,7 @@ wit_bindgen::generate!({
 use arrow::plugin::editor as ed;
 use arrow::plugin::registry as reg;
 use arrow::plugin::syntax;
-use arrow::plugin::types::{Menu, MenuItem, Selection};
+use arrow::plugin::types::{EventKind, Menu, MenuItem, Selection};
 use arrow::plugin::ui;
 
 struct Core;
@@ -69,6 +69,11 @@ impl Guest for Core {
         let _ = reg::name_prefix("normal", "m", "goto");
         let _ = reg::name_prefix("normal", "M", "extend to");
         let _ = reg::name_prefix("ast", "m", "go to node");
+        // A file that opens with a syntax tree starts in ast mode. Opening
+        // switches buffers, which changes the text, so `buffer-changed` comes.
+        // The startup buffer counts as seen.
+        STATE.with(|s| s.borrow_mut().seen.insert(ed::get_buffer_id()));
+        reg::subscribe(EventKind::BufferChanged);
     }
 
     fn run_command(name: String, arg: Option<String>) {
@@ -104,7 +109,11 @@ impl Guest for Core {
         remember_state();
     }
 
-    fn on_event(_event: Event) {}
+    fn on_event(event: Event) {
+        if let Event::BufferChanged = event {
+            start_new_buffer();
+        }
+    }
 }
 
 export!(Core);
@@ -154,6 +163,8 @@ struct State {
     history: History,
     /// The other buffers' histories, kept while they aren't current.
     parked: HashMap<u32, History>,
+    /// Buffers that have been current, so only a new one starts in ast mode.
+    seen: HashSet<u32>,
 }
 
 /// What belongs to one buffer: its undo history, and where its dots aim.
@@ -203,6 +214,25 @@ fn follow_buffer() {
             state.buffer = current;
         }
     });
+}
+
+/// The first time a buffer is current, put it in ast mode if it has a syntax
+/// tree (a file of a language with a grammar), unless the user is mid-insert.
+/// The mode is shared, so switching from there to a buffer without a tree
+/// goes back to normal mode. Both are queued as commands so `mode-changed`
+/// reaches subscribers.
+fn start_new_buffer() {
+    let new = STATE.with(|s| s.borrow_mut().seen.insert(ed::get_buffer_id()));
+    let mode = ed::get_mode();
+    if mode != "normal" && mode != "ast" {
+        return;
+    }
+    let has_tree = syntax::language().is_some();
+    if new && has_tree && mode == "normal" {
+        ed::run_command("ast-mode", None);
+    } else if !has_tree && mode == "ast" {
+        ed::run_command("ast-done", None);
+    }
 }
 
 /// Copy every dot's text into the register.

@@ -132,3 +132,20 @@ fn plugins_queries_capture_with_their_properties() {
     assert!(error.contains("line 1"), "{error}");
     assert!(cache.captures(tree, rope, QuerySource::File("../highlights"), 0..1).is_err());
 }
+
+#[test]
+fn rust_highlights_out_of_the_box() {
+    // No config at all: an empty directory, no languages added.
+    let languages = Languages::new(std::path::PathBuf::new(), Vec::new(), &[]);
+    let mut syntax = Syntax::new(languages).unwrap();
+    let mut editor = TextEditor::new("fn main() { let s = \"hi\"; }\n");
+    editor.editor_mut().set_name("src/main.rs".into());
+    syntax.update(0, &mut editor).unwrap();
+    assert!(!sexp(&syntax).contains("ERROR"), "{}", sexp(&syntax));
+    let rope = editor.editor().rope();
+    let colors = editor.highlighter().unwrap().colors(rope, 0..rope.len_chars());
+    let theme = |name: &str| hex(DEFAULT_THEME.iter().find(|(n, _)| *n == name).map(|(_, c)| *c));
+    assert_eq!(hex(colors[0]), theme("keyword"), "`fn`");
+    assert_eq!(hex(colors[3]), theme("function"), "`main`");
+    assert_eq!(hex(colors[20]), theme("string"), "`\"hi\"`");
+}

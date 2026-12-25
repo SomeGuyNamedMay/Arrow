@@ -11,6 +11,9 @@
 //!   queries/<language>/highlights.scm
 //! ```
 //!
+//! Rust comes bundled ([`bundled`]): its grammar and highlights query are
+//! embedded, and used unless the config directory has its own.
+//!
 //! The config plugin says which grammar is for which files
 //! (`config.add-language`), and the colors for capture names
 //! (`config.set-syntax-color`; "function.method" falls back to "function").
@@ -26,6 +29,7 @@
 //! - [`query`]: plugins' queries over the tree (WIT `syntax`).
 //! - this module: loading grammars, choosing one per buffer, and parsing.
 
+mod bundled;
 mod config;
 mod highlight;
 mod query;
@@ -218,8 +222,13 @@ impl Syntax {
         let dir = &self.languages.dir;
         let grammar = config.grammar.as_deref().unwrap_or(&config.name);
         let path = dir.join("grammars").join(format!("{grammar}.wasm"));
-        let bytes = std::fs::read(&path)
-            .map_err(|e| format!("syntax: can't read {}: {e}", path.display()))?;
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => std::borrow::Cow::Owned(bytes),
+            Err(error) => match bundled::grammar(grammar) {
+                Some(bytes) if error.kind() == std::io::ErrorKind::NotFound => bytes.into(),
+                _ => return Err(format!("syntax: can't read {}: {error}", path.display())),
+            },
+        };
         let mut store = self
             .parser
             .take_wasm_store()
@@ -236,24 +245,39 @@ impl Syntax {
             None => dir.join("queries").join(&config.name).join("highlights.scm"),
         };
         let highlights = match std::fs::read_to_string(&query_path) {
-            Ok(source) => {
-                let query = Query::new(&language, &source).map_err(|e| {
-                    format!("syntax: {} line {}: {}", query_path.display(), e.row + 1, e.message)
-                })?;
-                let colors = query
-                    .capture_names()
-                    .iter()
-                    .map(|name| self.languages.color(name))
-                    .collect();
-                Some(Arc::new(HighlightQuery { query, colors }))
+            Ok(source) => Some(Arc::new(self.highlight_query(
+                &language,
+                &source,
+                &query_path.display().to_string(),
+            )?)),
+            // A grammar without a query still parses, for textobjects later;
+            // a bundled language falls back to its own query.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let bundled = config.highlights.is_none().then(|| bundled::query(&config.name, "highlights"));
+                match bundled.flatten() {
+                    Some(source) => Some(Arc::new(self.highlight_query(&language, source, "bundled highlights.scm")?)),
+                    None => None,
+                }
             }
-            // A grammar without a query still parses, for textobjects later.
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => return Err(format!("syntax: {}: {error}", query_path.display())),
         };
         self.loaded
             .insert(config.name.clone(), Loaded { language, highlights });
         Ok(())
+    }
+}
+
+impl Syntax {
+    /// Compile a highlights query, with the color for each capture.
+    fn highlight_query(&self, language: &Language, source: &str, origin: &str) -> Result<HighlightQuery, String> {
+        let query = Query::new(language, source)
+            .map_err(|e| format!("syntax: {origin} line {}: {}", e.row + 1, e.message))?;
+        let colors = query
+            .capture_names()
+            .iter()
+            .map(|name| self.languages.color(name))
+            .collect();
+        Ok(HighlightQuery { query, colors })
     }
 }
 

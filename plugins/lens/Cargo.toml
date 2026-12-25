@@ -3,7 +3,7 @@ name = "lens"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Code lens, as in Lapce: a zoomed-out view of a file, its outline at full size and the rest shrunk to slivers."
+description = "Folding: the block around the cursor shrunk to slivers, its first line full size."
 
 [lib]
 crate-type = ["cdylib"]

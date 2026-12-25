@@ -19,7 +19,9 @@ You need:
   ```
 - `cmake` on your PATH. tree-sitter's WebAssembly support uses it while
   building. On Windows it comes with Visual Studio Build Tools, or install it
-  with `winget install Kitware.CMake`.
+  with `winget install Kitware.CMake`. On Linux, install it from your
+  distribution, along with `pkg-config` and the libraries iced draws with
+  (Wayland or X11, `libxkbcommon`, Vulkan or OpenGL, `fontconfig`).
 
 Then:
 
@@ -30,6 +32,20 @@ cargo test     # unit tests, and end-to-end tests through the real plugins
 
 The bundled plugins in `plugins/` are built automatically by `build.rs` and
 embedded in the executable.
+
+### With Nix
+
+On Linux, `flake.nix` provides all of the above: a Rust toolchain with the
+`wasm32-wasip2` target, cmake, and the graphics libraries.
+
+```sh
+nix run                    # build and start the editor
+nix build                  # the editor in ./result/bin/arrow
+nix develop -c cargo test  # a shell with the toolchain, for working on Arrow
+```
+
+`nix build` doesn't run the tests, because they start shells and run git. Run
+them in `nix develop` instead.
 
 ## Using it
 
@@ -70,7 +86,7 @@ switches to other modes. Editing keys sit where they fit.
 | `R` | replace the selection with what was copied |
 | `t` | replace every selected character with the next one typed |
 | **Left hand, the row below: other modes** | |
-| `c` | the code lens (see [Code lens](#code-lens)) |
+| `c` | folding (see [Folding](#folding)) |
 | `v` | ast mode: select syntax tree nodes (see [Ast mode](#ast-mode)) |
 | `Esc` | back to normal mode |
 | **Space: menus and panels** | |
@@ -103,9 +119,9 @@ switches to other modes. Editing keys sit where they fit.
 | `Ctrl-t` or `Space t` | open the terminal and type into it (in the terminal, `Ctrl-t` goes back to the editor) |
 | `Alt-t` | show or hide the terminal |
 | `Alt-s`, `:duplicate-line`, `:count-words` | sort lines, duplicate line, count words (from the text-tools plugin) |
-| `c`, `Space l`, `Ctrl-e` or `:code-lens` | code lens: zoom out to the file's outline, the rest shrunk to slivers; again to zoom back in (see [Code lens](#code-lens)) |
+| `c`, `Space l`, `Ctrl-e` or `:fold` | fold the block the cursor is in down to its first line; on a fold, unfold it (see [Folding](#folding)) |
 
-`Space` holds only the file manager, buffers, the terminal, Claude and the code lens. Every
+`Space` holds only the file manager, buffers, the terminal, Claude and folding. Every
 other plugin command is in the command menu (`:`), and the config plugin can
 bind any of them to keys.
 
@@ -179,6 +195,8 @@ Copy it, change what you like, and install it:
 ```sh
 cargo build --release --target wasm32-wasip2 -p config-example
 copy target\wasm32-wasip2\release\config_example.wasm %APPDATA%\arrow\config.wasm
+# or, on Linux and macOS:
+cp target/wasm32-wasip2/release/config_example.wasm ~/.config/arrow/config.wasm
 ```
 
 ### Themes
@@ -219,8 +237,18 @@ offers is reported in the status bar at startup.
 
 Highlighting uses [tree-sitter](https://tree-sitter.github.io) grammars
 compiled to WebAssembly, so a grammar runs sandboxed and the same file works
-on every platform. Build one from a grammar repository with the tree-sitter
-CLI, and copy the repository's `queries/highlights.scm` alongside it:
+on every platform.
+
+**Rust works out of the box**: Arrow bundles
+[tree-sitter-rust](https://github.com/tree-sitter/tree-sitter-rust) and its
+highlights query (`assets/syntax/`), for `.rs` files. A
+`grammars/rust.wasm` or `queries/rust/highlights.scm` in your config folder
+is used instead of the bundled one, and an `add-language` named `rust`
+replaces it.
+
+For other languages, build a grammar from its repository with the
+tree-sitter CLI, and copy the repository's `queries/highlights.scm`
+alongside it:
 
 ```sh
 tree-sitter build --wasm -o rust.wasm
@@ -397,6 +425,11 @@ argument goes to the argument list, not to a comma. It needs a grammar for
 the buffer's language (see [Syntax highlighting](#syntax-highlighting));
 without one, `v` says so and stays in normal mode.
 
+A file with a grammar starts in ast mode the first time it opens, with the
+node at the cursor selected. This doesn't happen if you're typing in insert
+mode at the time. Switching to a buffer without a grammar goes back to normal
+mode.
+
 **Text objects** come from `queries/<language>/textobjects.scm`, with
 captures named as in nvim-treesitter and Helix. The letters are `f`
 (`@function`), `t` (`@class`, for types), `a` (`@parameter`, for arguments),
@@ -429,24 +462,21 @@ on in the editor, which then becomes the top; so does clicking a bar. A
 drawing wider than the panel pans by dragging. `Esc` gives the keys back to
 the editor (the icicle stays open, following the cursor), and `Space s` closes it.
 
-### Code lens
+### Folding
 
-As in Lapce, `c` (or `Space l`, `Ctrl-e`, `:code-lens`) zooms out: the file's outline (its
-functions, types, impls…) stays at full size and every other line shrinks to
-a sliver, so the whole file's shape fits on the screen and you can see where
-the bulk of the code is. The cursor's line stays full size; move as usual,
-then `Space l` again to zoom back in where the cursor is. It's per buffer.
+`c` (or `Space l`, `Ctrl-e`, `:fold`) folds the block the cursor is in: its
+first line stays full size and the rest of it shrinks to a sliver (the code
+lens look), so you still see that there's code there and how much. The
+cursor moves up onto the line that stays. `c` on a fold (its first line, or
+a sliver you've moved onto) unfolds it; `:unfold-all` unfolds the whole
+buffer. Folds nest (unfolding takes the innermost), follow edits, and are
+kept per buffer. The cursor's line is always drawn full size.
 
-What counts as the outline comes from `queries/<language>/lens.scm`, if the
-language has one: the first line of everything it captures. For Rust:
-
-```scheme
-(source_file (_) @item)
-(declaration_list (_) @item)
-```
-
-keeps top-level items and what's inside `impl` and `trait` blocks. Without a
-query (or a grammar), the outline is the lines that aren't indented or blank.
+Which block: with a grammar, the smallest syntax node around the cursor that
+spans more than one line, so on `fn a() {` the whole function and inside its
+body the body. Without one, indentation decides: the lines indented under
+the cursor's line, or else the block the cursor's line is indented under,
+with a closing `}`, `)`, `]` or `end` line.
 
 ### Inline Markdown preview
 

@@ -16,7 +16,7 @@
      The keyboard is split by job: your RIGHT hand selects and moves, and
      your LEFT hand changes things, a row per kind. Its home row inserts,
      the row above it deletes, and the row below it switches to other modes
-     (the code lens, ast mode). Everything that opens a menu or a panel is
+     (folding, ast mode). Everything that opens a menu or a panel is
      behind one prefix key, the first key of {{command-menu}}: the command
      menu, files, buffers, Claude, the syntax tree's icicle, the list of
      bindings and the keyboard. Press that key alone to see them all.
@@ -248,6 +248,9 @@
      {{ast:delete-selection}} {{ast:yank}} {{ast:change-selection}} {{ast:paste-after}} {{ast:replace-with-yank}} {{ast:undo}} {{ast:redo}} work as in normal mode.
      {{ast:ast-done}} goes back to normal mode, keeping what's selected.
 
+     A file with a grammar opens in ast mode, so you can start moving
+     through its tree right away. {{ast:ast-done}} gets you to normal mode.
+
      {{syntax-tree}} opens the syntax tree's icicle beside the text: three
      rows of bars, the node at the cursor on top, its children and their
      children below, every one labelled. It opens with the keys:
@@ -287,7 +290,8 @@
      {{terminal}} opens the terminal and types into it ({{terminal}} again,
      inside it, comes back); {{terminal-toggle}} shows or hides it.
 
-     {{code-lens}} zooms out to the file's outline, and again zooms back in.
+     {{fold}} folds the block the cursor is in: its first line stays and
+     the rest shrinks to a sliver. {{fold}} on a fold unfolds it.
 
      {{sort-lines}} sorts the selected lines.
 

@@ -88,7 +88,7 @@ const BUNDLED: &[(&str, &[u8], bool, &[&str])] = &[
     ("claude", include_bytes!(concat!(env!("OUT_DIR"), "/claude.wasm")), false, &["claude", "arrow"]),
     // Language servers; others are allowed by the config plugin.
     ("lsp", include_bytes!(concat!(env!("OUT_DIR"), "/lsp.wasm")), false, &["rust-analyzer"]),
-    // The code lens view (Lapce's zoomed-out outline), all decorations.
+    // Folding, drawn as slivers (Lapce's code lens look), all decorations.
     ("lens", include_bytes!(concat!(env!("OUT_DIR"), "/lens.wasm")), false, &[]),
     // The keyboard panel: press a key to see what it does in every mode.
     ("keyboard", include_bytes!(concat!(env!("OUT_DIR"), "/keyboard.wasm")), false, &[]),

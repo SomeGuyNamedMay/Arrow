@@ -967,10 +967,38 @@ fn files_reload_from_disk_unless_changed_in_the_editor() {
 fn open_file_can_go_to_a_line_and_column() {
     let mut app = app("");
     run(&mut app, "open-file", "src/main.rs:3:4");
-    assert_eq!(app.core.editor.editor().name(), "src/main.rs");
-    assert_eq!(app.core.editor.editor().cursor_position(), (2, 3));
+    let editor = app.core.editor.editor();
+    assert_eq!(editor.name(), "src/main.rs");
+    // Rust has a grammar, so it opens in ast mode, the node there selected.
+    assert_eq!(editor.mode(), "ast");
+    let place = editor.line_start(2) + 3;
+    let selection = editor.selection();
+    assert!(selection.start() <= place && place <= selection.end(), "{}", selected(&app));
+    type_keys(&mut app, "<esc>");
     run(&mut app, "open-file", "src/main.rs:1");
     assert_eq!(app.core.editor.editor().cursor_position(), (0, 0));
+}
+
+#[test]
+fn files_with_a_grammar_open_in_ast_mode() {
+    let mut app = app("scratch");
+    let mode = |app: &App| app.core.editor.editor().mode().to_string();
+    run(&mut app, "open-file", "Cargo.toml");
+    assert_eq!(mode(&app), "normal", "no grammar for TOML");
+    run(&mut app, "open-file", "src/main.rs");
+    assert_eq!(mode(&app), "ast");
+    assert_eq!(selected(&app), "//! Arrow, a Kakoune-style modal editor whose behaviour comes from plugins.\n");
+    // A buffer without a tree can't stay in ast mode.
+    run(&mut app, "open-file", "Cargo.toml");
+    assert_eq!(mode(&app), "normal");
+    // Only the first time: coming back keeps the mode the user chose.
+    run(&mut app, "open-file", "src/main.rs");
+    assert_eq!(mode(&app), "normal");
+    // Nor does it interrupt typing.
+    type_keys(&mut app, "f");
+    assert_eq!(mode(&app), "insert");
+    run(&mut app, "open-file", "src/config.rs");
+    assert_eq!(mode(&app), "insert");
 }
 
 #[test]
@@ -1123,6 +1151,7 @@ fn each_buffer_keeps_its_own_highlighting() {
     assert!(app.core.editor.highlighter().is_none(), "the scratch buffer has no language");
     run(&mut app, "switch-buffer", &demo.to_string());
     assert!(app.core.editor.highlighter().is_some());
+    assert_eq!(app.core.editor.editor().mode(), "normal", "switching to the scratch buffer left ast mode");
     // Edits after switching back still update the same buffer's tree.
     type_keys(&mut app, "\"eflet z = 0;<esc>");
     let tree = app.syntax.as_ref().unwrap().tree(demo).unwrap().root_node().to_sexp();
@@ -1187,8 +1216,9 @@ fn conceal_follows_each_languages_query() {
     let lets = concealed(&app).into_iter().filter(|piece| piece == &("let".to_string(), "λ".to_string())).count();
     assert_eq!(lets, 2, "{:?}", concealed(&app));
 
-    // A new binding, made by typing: queried again from the new tree.
-    type_keys(&mut app, "mjslet arrow = 1;<esc>");
+    // A new binding, made by typing: queried again from the new tree. (The
+    // file opened in ast mode.)
+    type_keys(&mut app, "<esc>mjslet arrow = 1;<esc>");
     let hidden = concealed(&app);
     assert!(hidden.contains(&("arrow".to_string(), "→".to_string())), "{hidden:?}");
     let editor = app.core.editor.editor();
@@ -1382,29 +1412,54 @@ fn git_add_refuses_what_it_cant_stage_as_shown() {
 // ----- Code lens -----
 
 #[test]
-fn code_lens_shrinks_all_but_the_outline_and_the_cursor_line() {
-    let mut app = app("fn a() {\n    body\n}\n\nstruct B;\n");
+fn fold_shrinks_the_block_around_the_cursor() {
+    let mut app = app("top\nfn a() {\n    one\n    two\n}\n\nstruct B;\n");
     // Each line's scale, 1.0 where nothing shrinks it.
     let scales = |app: &App| {
         let editor = app.core.editor.editor();
         let looks = editor.decorations().line_looks(editor.rope());
         (0..editor.line_count()).map(|n| looks.get(&n).map_or(1.0, |look| look.scale)).collect::<Vec<f32>>()
     };
-    // No grammar here, so the outline is the lines that aren't indented or
-    // blank; the body and the blank line shrink. Space l, as Ctrl-e.
-    type_keys(&mut app, "<space>l");
-    assert_eq!(scales(&app), [1.0, 0.15, 1.0, 0.15, 1.0]);
-    assert!(message(&app).starts_with("code lens"), "{}", message(&app));
-    // The cursor's line is always full size.
+    let line = |app: &App| {
+        let editor = app.core.editor.editor();
+        editor.rope().char_to_line(editor.selection().cursor)
+    };
+    // A line with nothing under it and nothing over it doesn't fold.
+    type_keys(&mut app, "c");
+    assert_eq!(message(&app), "nothing to fold here");
+    // No grammar here, so indentation decides: from inside the body, the
+    // block it's indented under folds, closing brace and all, and the
+    // cursor goes up to the line that stays.
+    app.core.editor.editor_mut().set_selection(Selection::point(23));
+    assert_eq!(line(&app), 3);
+    type_keys(&mut app, "c");
+    assert_eq!(scales(&app), [1.0, 1.0, 0.15, 0.15, 0.15, 1.0, 1.0]);
+    assert_eq!(line(&app), 1);
+    assert!(message(&app).starts_with("folded 4 lines"), "{}", message(&app));
+    // Moving into it shows the cursor's line full size.
     type_keys(&mut app, "j");
-    assert_eq!(scales(&app), [1.0, 1.0, 1.0, 0.15, 1.0]);
-    // Edits keep it in step: a new indented line shrinks too.
-    type_keys(&mut app, "s    more<esc>");
-    assert_eq!(scales(&app), [1.0, 0.15, 1.0, 1.0, 0.15, 1.0]);
-    // Again to zoom back in.
+    assert_eq!(scales(&app), [1.0, 1.0, 1.0, 0.15, 0.15, 1.0, 1.0]);
+    // Edits above move the fold with the text.
+    type_keys(&mut app, "mkS<esc>");
+    assert_eq!(scales(&app), [1.0, 1.0, 1.0, 0.15, 0.15, 0.15, 1.0, 1.0]);
+    // c on the fold unfolds it (Space l and Ctrl-e do the same).
+    type_keys(&mut app, "jj<space>l");
+    assert!(scales(&app).iter().all(|&scale| scale == 1.0), "{:?}", scales(&app));
+    assert!(message(&app).starts_with("unfolded"), "{}", message(&app));
+    // Folded from its first line, then all unfolded at once.
     type_keys(&mut app, "<c-e>");
+    assert_eq!(scales(&app), [1.0, 1.0, 1.0, 0.15, 0.15, 0.15, 1.0, 1.0]);
+    run(&mut app, "unfold-all", "");
     assert!(scales(&app).iter().all(|&scale| scale == 1.0));
-    assert_eq!(message(&app), "code lens off");
+
+    // With a grammar, the smallest node around the cursor over several lines.
+    let mut app = self::app("let a = 1;\n{\nlet b = 2;\nlet c = 3;\n}\n");
+    app.syntax = Some(Syntax::new(crate::syntax::fixture_languages()).unwrap());
+    app.core.editor.editor_mut().set_name("example.demo".into());
+    app.update_syntax();
+    app.core.editor.editor_mut().set_selection(Selection::point(15));
+    type_keys(&mut app, "c");
+    assert_eq!(scales(&app), [1.0, 1.0, 0.15, 0.15, 0.15]);
 }
 
 // ----- Ast mode -----
@@ -1575,6 +1630,8 @@ fn claudes_changes_are_shown_and_decided_in_the_document() {
     std::fs::write(&path, "fn a() {\n    old();\n}\n").unwrap();
     let mut app = app("");
     run(&mut app, "open-file", &path);
+    // It opened in ast mode (Rust has a grammar); back to normal for Space.
+    type_keys(&mut app, "<esc>");
     // No real Claude Code in a test, and changes wait (not auto mode).
     run(&mut app, "claude-program", "no-such-claude");
     run(&mut app, "claude-mode", "");

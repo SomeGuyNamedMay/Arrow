@@ -53,7 +53,12 @@ pub struct Languages {
 impl Languages {
     /// These languages, with grammars and queries found in `dir`, and these
     /// capture colors on top of the defaults.
-    pub fn new(dir: PathBuf, languages: Vec<LanguageConfig>, colors: &[(String, Color)]) -> Self {
+    /// The bundled languages come after these, unless one has the same name.
+    pub fn new(dir: PathBuf, mut languages: Vec<LanguageConfig>, colors: &[(String, Color)]) -> Self {
+        let bundled: Vec<_> = super::bundled::languages()
+            .filter(|b| !languages.iter().any(|l| l.name == b.name))
+            .collect();
+        languages.extend(bundled);
         let mut theme = default_theme();
         theme.extend(colors.iter().cloned());
         Self { dir, languages, theme }

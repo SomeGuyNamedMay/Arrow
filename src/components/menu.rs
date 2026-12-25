@@ -10,15 +10,18 @@
 //! the order the plugin gave them, except that an exact match moves to the top,
 //! so ranking is up to the plugin.
 
+use std::cell::Cell;
+
 use crate::theme;
 use iced::widget::text::{LineHeight, Span, Wrapping};
-use iced::widget::{Column, column, container, rich_text, row, span, text};
-use iced::{Color, Element, Fill, Font, Length};
+use iced::widget::{Column, column, container, responsive, rich_text, row, span, text};
+use iced::{Color, Element, Fill, Font, Length, Size};
 
 use super::keys::{EditorKey, KeyPress};
 
-/// Items shown at once, like `vertico-count`.
-const ROWS: usize = 10;
+/// Rows Page Up and Page Down move. The menu shows as many rows as its panel
+/// has room for.
+const PAGE: isize = 10;
 const FONT_SIZE: f32 = 14.0;
 const LINE_HEIGHT: f32 = 20.0;
 /// Narrowest the label and annotation columns get. They widen to fit the longest
@@ -70,8 +73,9 @@ pub struct Menu {
     matches: Vec<usize>,
     /// Index into `matches`.
     selected: usize,
-    /// First visible row of `matches`.
-    scroll: usize,
+    /// First visible row of `matches`. The view moves it to keep the
+    /// selection in sight, since only the view knows how many rows fit.
+    scroll: Cell<usize>,
 }
 
 impl Menu {
@@ -118,6 +122,8 @@ impl Menu {
             EditorKey::Down => self.select_by(1),
             EditorKey::Char('p') if ctrl => self.select_by(-1),
             EditorKey::Char('n') if ctrl => self.select_by(1),
+            EditorKey::PageUp => self.select_by(-PAGE),
+            EditorKey::PageDown => self.select_by(PAGE),
             // Like minibuffer completion: fill the input with the selected label.
             EditorKey::Tab => {
                 if let Some(item) = self.selected_item() {
@@ -159,11 +165,6 @@ impl Menu {
         }
         let last = self.matches.len() as isize - 1;
         self.selected = (self.selected as isize + delta).clamp(0, last) as usize;
-        if self.selected < self.scroll {
-            self.scroll = self.selected;
-        } else if self.selected >= self.scroll + ROWS {
-            self.scroll = self.selected + 1 - ROWS;
-        }
     }
 
     fn terms(&self) -> Vec<String> {
@@ -196,7 +197,7 @@ impl Menu {
 
         self.matches = matches;
         self.selected = 0;
-        self.scroll = 0;
+        self.scroll.set(0);
     }
 
     pub fn view<'a, Message: 'a>(&'a self) -> Element<'a, Message> {
@@ -219,7 +220,34 @@ impl Menu {
         .size(FONT_SIZE)
         .line_height(line_height());
 
-        // Size the columns to the longest entry so they line up without wrapping.
+        let rows = responsive(move |size| self.rows(spec, size));
+        container(column![prompt, rows])
+            .padding([4.0, 8.0])
+            .width(Fill)
+            .height(Fill)
+            .style(|_| container::Style {
+                background: Some(theme::palette().menu_background.into()),
+                text_color: Some(theme::palette().menu_text),
+                ..Default::default()
+            })
+            .into()
+    }
+
+    /// The rows that fit in `size`, scrolled to show the selection.
+    fn rows<'a, Message: 'a>(&'a self, spec: &'a MenuSpec, size: Size) -> Element<'a, Message> {
+        let fit = ((size.height / LINE_HEIGHT).floor() as usize).max(1);
+        let mut scroll = self.scroll.get();
+        if self.selected < scroll {
+            scroll = self.selected;
+        } else if self.selected >= scroll + fit {
+            scroll = self.selected + 1 - fit;
+        }
+        // A taller panel shows earlier rows again rather than leave a gap.
+        scroll = scroll.min(self.matches.len().saturating_sub(fit));
+        self.scroll.set(scroll);
+
+        // Size the columns to the longest entry so they line up without
+        // wrapping, but leave the annotations room in a narrow panel.
         let column_width = |longest: usize, min: f32| {
             (longest as f32 * CHAR_WIDTH + COLUMN_GAP).max(min)
         };
@@ -230,9 +258,10 @@ impl Menu {
                 .max()
                 .unwrap_or(0)
         };
-        let label_width = column_width(longest(|item| &item.label), MIN_LABEL_WIDTH);
         let annotation_width =
             column_width(longest(|item| &item.annotation), MIN_ANNOTATION_WIDTH);
+        let room = (size.width - annotation_width - 8.0).max(12.0 * CHAR_WIDTH);
+        let label_width = column_width(longest(|item| &item.label), MIN_LABEL_WIDTH).min(room);
 
         let terms = self.terms();
         let rows: Vec<Element<'a, Message>> = if self.matches.is_empty() {
@@ -241,8 +270,8 @@ impl Menu {
             self.matches
                 .iter()
                 .enumerate()
-                .skip(self.scroll)
-                .take(ROWS)
+                .skip(scroll)
+                .take(fit)
                 .map(|(row_index, &index)| {
                     let item = &spec.items[index];
                     let name = rich_text(highlighted(&item.label, &terms))
@@ -252,7 +281,9 @@ impl Menu {
                         .wrapping(Wrapping::None)
                         .width(Length::Fixed(label_width));
                     let content = row![
-                        name,
+                        // Cut a label too long for a narrow panel rather
+                        // than draw it over its annotation.
+                        container(name).width(Length::Fixed(label_width)).clip(true),
                         label(item.annotation.clone(), theme::palette().menu_prompt)
                             .width(Length::Fixed(annotation_width)),
                         label(item.detail.clone(), theme::palette().menu_dim),
@@ -261,6 +292,7 @@ impl Menu {
                     container(content)
                         .width(Fill)
                         .padding([0.0, 4.0])
+                        .clip(true)
                         .style(move |_| container::Style {
                             background: selected.then(|| theme::palette().menu_selected_row.into()),
                             ..Default::default()
@@ -269,16 +301,7 @@ impl Menu {
                 })
                 .collect()
         };
-
-        container(column![prompt, Column::with_children(rows)])
-            .padding([4.0, 8.0])
-            .width(Fill)
-            .style(|_| container::Style {
-                background: Some(theme::palette().menu_background.into()),
-                text_color: Some(theme::palette().menu_text),
-                ..Default::default()
-            })
-            .into()
+        Column::with_children(rows).width(Fill).height(Fill).into()
     }
 }
 

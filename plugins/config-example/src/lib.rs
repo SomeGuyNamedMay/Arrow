@@ -79,7 +79,8 @@ fn theme() -> Result<(), String> {
 
 /// Languages to highlight. Each needs its grammar in `grammars/<name>.wasm`
 /// and a query in `queries/<name>/highlights.scm` in the config directory
-/// (build a grammar with `tree-sitter build --wasm`).
+/// (build a grammar with `tree-sitter build --wasm`). Rust is bundled, so
+/// this only matters if you want your own grammar or query for it.
 fn languages() -> Result<(), String> {
     config::add_language(&Language {
         name: "rust".to_string(),

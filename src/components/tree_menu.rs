@@ -15,13 +15,14 @@ use crate::theme;
 use std::collections::{HashMap, HashSet};
 
 use iced::widget::text::{LineHeight, Wrapping};
-use iced::widget::{Column, column, container, row, text};
-use iced::{Color, Element, Fill, Font, Length};
+use iced::widget::{Column, column, container, responsive, row, text};
+use iced::{Color, Element, Fill, Font, Length, Size};
 
 use super::keys::{EditorKey, KeyPress};
 
-/// Rows shown in each column, matching the list menu's height.
-const ROWS: usize = 10;
+/// Rows Page Up and Page Down move. The columns show as many rows as the
+/// panel has room for.
+const PAGE: isize = 10;
 const FONT_SIZE: f32 = 14.0;
 const LINE_HEIGHT: f32 = 20.0;
 
@@ -152,6 +153,8 @@ impl TreeMenu {
             EditorKey::Up | EditorKey::Char('k') => self.move_by(-1),
             EditorKey::Char('n') if ctrl => self.move_by(1),
             EditorKey::Char('p') if ctrl => self.move_by(-1),
+            EditorKey::PageDown => self.move_by(PAGE),
+            EditorKey::PageUp => self.move_by(-PAGE),
             EditorKey::Char('g') | EditorKey::Home => self.move_by(isize::MIN / 2),
             EditorKey::Char('G') | EditorKey::End => self.move_by(isize::MAX / 2),
             EditorKey::Left | EditorKey::Backspace | EditorKey::Char('h') => self.go_up(),
@@ -261,76 +264,86 @@ impl TreeMenu {
             label(format!("{position}/{}", children.len()), theme::palette().tree_dim),
         ];
 
+        let columns = responsive(move |size| self.columns(size));
+        container(column![header, columns])
+            .padding([4.0, 8.0])
+            .width(Fill)
+            .height(Fill)
+            .style(|_| container::Style {
+                background: Some(theme::palette().tree_background.into()),
+                text_color: Some(theme::palette().tree_text),
+                ..Default::default()
+            })
+            .into()
+    }
+
+    /// The three columns, each as many rows as fit in `size`.
+    fn columns<'a, Message: 'a>(&'a self, size: Size) -> Element<'a, Message> {
+        let fit = ((size.height / LINE_HEIGHT).floor() as usize).max(1);
+        let children = self.level_children(&self.level);
+        let cursor = self.cursor(&self.level);
+        let dim = |note: &str| -> Element<'a, Message> {
+            fill_column(vec![label(note.to_string(), theme::palette().tree_dim).into()])
+        };
+
         // Parent level, with the current level highlighted in it.
         let parent_column = match &self.level {
             Some(value) => {
                 let parent = self.node(value).and_then(|node| node.parent.clone());
                 let siblings = self.level_children(&parent);
                 let here = siblings.iter().position(|&i| self.nodes[i].value == *value);
-                self.list(siblings, here, theme::palette().tree_parent_row)
+                self.list(siblings, here, theme::palette().tree_parent_row, fit)
             }
-            None => self.list(&[], None, theme::palette().tree_parent_row),
+            None => self.list(&[], None, theme::palette().tree_parent_row, fit),
         };
 
-        let current_column = self.list(children, Some(cursor), theme::palette().tree_selected_row);
+        let current_column = self.list(children, Some(cursor), theme::palette().tree_selected_row, fit);
 
         // Preview: a branch's children, or a leaf's detail.
         let preview_column: Element<'a, Message> = match self.highlighted() {
             Some(node) if node.branch => {
                 let level = Some(node.value.clone());
                 if !self.children.contains_key(&level) {
-                    let note = if self.loaded.contains(&node.value) {
-                        "empty"
-                    } else {
-                        "…"
-                    };
-                    fixed_column(vec![label(note.to_string(), theme::palette().tree_dim).into()])
+                    dim(if self.loaded.contains(&node.value) { "empty" } else { "…" })
                 } else {
-                    self.list(self.level_children(&level), None, theme::palette().tree_selected_row)
+                    self.list(self.level_children(&level), None, theme::palette().tree_selected_row, fit)
                 }
             }
-            Some(node) => fixed_column(
+            Some(node) => fill_column(
                 node.detail
                     .lines()
-                    .take(ROWS)
+                    .take(fit)
                     .map(|line| label(line.to_string(), theme::palette().tree_dim).into())
                     .collect(),
             ),
-            None => fixed_column(vec![label("empty".to_string(), theme::palette().tree_dim).into()]),
+            None => dim("empty"),
         };
 
-        container(column![
-            header,
-            row![
-                container(parent_column).width(Length::FillPortion(2)),
-                container(current_column).width(Length::FillPortion(3)),
-                container(preview_column).width(Length::FillPortion(4)),
-            ]
-            .spacing(12),
-        ])
-        .padding([4.0, 8.0])
-        .width(Fill)
-        .style(|_| container::Style {
-            background: Some(theme::palette().tree_background.into()),
-            text_color: Some(theme::palette().tree_text),
-            ..Default::default()
-        })
+        row![
+            container(parent_column).width(Length::FillPortion(2)).clip(true),
+            container(current_column).width(Length::FillPortion(3)).clip(true),
+            container(preview_column).width(Length::FillPortion(4)).clip(true),
+        ]
+        .spacing(12)
+        .height(Fill)
         .into()
     }
 
-    /// One column: the given nodes, scrolled to keep `highlight` visible.
+    /// One column of up to `fit` rows: the given nodes, scrolled to keep
+    /// `highlight` visible.
     fn list<'a, Message: 'a>(
         &'a self,
         nodes: &[usize],
         highlight: Option<usize>,
         highlight_color: Color,
+        fit: usize,
     ) -> Element<'a, Message> {
-        let first = highlight.map_or(0, |h| (h + 1).saturating_sub(ROWS));
+        let first = highlight.map_or(0, |h| (h + 1).saturating_sub(fit));
         let rows = nodes
             .iter()
             .enumerate()
             .skip(first)
-            .take(ROWS)
+            .take(fit)
             .map(|(i, &node)| {
                 let node = &self.nodes[node];
                 let color = if node.branch { theme::palette().tree_branch } else { theme::palette().tree_text };
@@ -348,15 +361,13 @@ impl TreeMenu {
                 .into()
             })
             .collect();
-        fixed_column(rows)
+        fill_column(rows)
     }
 }
 
-/// A column of rows with the same height as the list menu, however many rows.
-fn fixed_column<'a, Message: 'a>(rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
-    Column::with_children(rows)
-        .height(Length::Fixed(ROWS as f32 * LINE_HEIGHT))
-        .into()
+/// A column of rows filling the height it's given, however many rows.
+fn fill_column<'a, Message: 'a>(rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+    Column::with_children(rows).height(Fill).into()
 }
 
 fn label<'a>(content: String, color: Color) -> iced::widget::Text<'a> {

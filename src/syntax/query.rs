@@ -318,8 +318,13 @@ impl QueryCache {
                 match std::fs::read_to_string(&path) {
                     Ok(source) => (source, path.display().to_string()),
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                        self.compiled.insert(cache_key, None);
-                        return Ok(None);
+                        match super::bundled::query(&tree.language, name) {
+                            Some(source) => (source.to_string(), format!("bundled {name}.scm")),
+                            None => {
+                                self.compiled.insert(cache_key, None);
+                                return Ok(None);
+                            }
+                        }
                     }
                     Err(error) => return Err(format!("{}: {error}", path.display())),
                 }
